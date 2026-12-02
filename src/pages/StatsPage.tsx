@@ -1,9 +1,11 @@
 import { useMemo } from 'react';
 import { useApp } from '../store/AppStore';
+import { useTimer } from '../hooks/TimerProvider';
 import { useUI } from '../components/UIProvider';
 import { Chart, PageTitle, Progress, Stat } from '../components/ui';
 import { buildSessionsCsv } from '../lib/csv';
 import { downloadFile } from '../lib/download';
+import { elapsedFocusMinutes } from '../lib/timer';
 import {
   addDays,
   dateKey,
@@ -19,21 +21,25 @@ import {
 
 export function StatsPage() {
   const { data } = useApp();
+  const { left } = useTimer();
   const { toast } = useUI();
-  const { sessions, tasks, settings } = data;
+  const { sessions, tasks, settings, timer } = data;
   const today = todayKey();
+  // 进行中的专注同样计入统计，避免首页与统计页口径不一致；番茄完成后由 session 接管。
+  const liveMinutes = elapsedFocusMinutes(timer, left);
 
   const weekStart = startOfWeek(new Date());
   const weekKeys = new Set(Array.from({ length: 7 }, (_, i) => dateKey(addDays(weekStart, i))));
-  const todayMinutes = sessions
-    .filter((session) => session.date === today)
-    .reduce((total, session) => total + session.minutes, 0);
-  const weekMinutes = sessions
-    .filter((session) => weekKeys.has(session.date))
-    .reduce((total, session) => total + session.minutes, 0);
-  const monthMinutes = sessions
-    .filter((session) => session.date.slice(0, 7) === today.slice(0, 7))
-    .reduce((total, session) => total + session.minutes, 0);
+  const todayMinutes =
+    sessions.filter((session) => session.date === today).reduce((total, session) => total + session.minutes, 0) +
+    liveMinutes;
+  const weekMinutes =
+    sessions.filter((session) => weekKeys.has(session.date)).reduce((total, session) => total + session.minutes, 0) +
+    liveMinutes;
+  const monthMinutes =
+    sessions
+      .filter((session) => session.date.slice(0, 7) === today.slice(0, 7))
+      .reduce((total, session) => total + session.minutes, 0) + liveMinutes;
   const streak = streakDays(sessions);
   const doneTasks = tasks.filter((task) => task.done).length;
   const rate = tasks.length ? Math.round((doneTasks / tasks.length) * 100) : 0;
@@ -43,9 +49,11 @@ export function StatsPage() {
       lastNDays(14).map((key) => ({
         key,
         label: key === today ? '今天' : fromKey(key).toLocaleDateString('zh-CN', { month: 'numeric', day: 'numeric' }),
-        mins: sessions.filter((session) => session.date === key).reduce((total, session) => total + session.minutes, 0),
+        mins:
+          sessions.filter((session) => session.date === key).reduce((total, session) => total + session.minutes, 0) +
+          (key === today ? liveMinutes : 0),
       })),
-    [sessions, today],
+    [sessions, today, liveMinutes],
   );
 
   const weekly = useMemo(
@@ -54,10 +62,12 @@ export function StatsPage() {
         const keys = new Set(Array.from({ length: 7 }, (_, i) => dateKey(addDays(start, i))));
         return {
           label: start.toLocaleDateString('zh-CN', { month: 'numeric', day: 'numeric' }),
-          mins: sessions.filter((session) => keys.has(session.date)).reduce((total, session) => total + session.minutes, 0),
+          mins:
+            sessions.filter((session) => keys.has(session.date)).reduce((total, session) => total + session.minutes, 0) +
+            (keys.has(today) ? liveMinutes : 0),
         };
       }),
-    [sessions],
+    [sessions, today, liveMinutes],
   );
 
   const spends = useMemo(() => {
@@ -65,6 +75,10 @@ export function StatsPage() {
     for (const session of sessions) {
       const key = session.taskId || 'none';
       totals.set(key, (totals.get(key) ?? 0) + session.minutes);
+    }
+    if (liveMinutes > 0) {
+      const key = timer.activeTaskId || 'none';
+      totals.set(key, (totals.get(key) ?? 0) + liveMinutes);
     }
     return [...totals.entries()]
       .map(([id, minutes]) => ({
@@ -74,7 +88,7 @@ export function StatsPage() {
       }))
       .sort((a, b) => b.minutes - a.minutes)
       .slice(0, 5);
-  }, [sessions, tasks]);
+  }, [sessions, tasks, liveMinutes, timer.activeTaskId]);
   const maxSpend = Math.max(1, ...spends.map((item) => item.minutes));
 
   const exportCsv = () => {
@@ -135,7 +149,7 @@ export function StatsPage() {
         <button className="btn soft" onClick={exportCsv}>
           ↓　导出 CSV 数据
         </button>
-        <small>仅统计已完成并记录的专注番茄，不会上传任何数据。</small>
+        <small>专注时长包含进行中的这一段，番茄个数按已完成统计；不会上传任何数据。</small>
       </div>
     </div>
   );

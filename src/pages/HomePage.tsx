@@ -3,6 +3,7 @@ import { useTimer } from '../hooks/TimerProvider';
 import { useUI } from '../components/UIProvider';
 import { Metric, PriorityBadge, Progress } from '../components/ui';
 import { minutesText, todayKey } from '../lib/date';
+import { elapsedFocusMinutes } from '../lib/timer';
 import type { Priority } from '../types';
 
 const PHASE_TITLE = { focus: '专注时刻', short: '短暂休息', long: '好好放松' } as const;
@@ -33,10 +34,7 @@ export function HomePage({
   const ratio = Math.min(1, Math.max(0, left / Math.max(1, totalSeconds)));
   const circumference = 2 * Math.PI * 105;
   // 进行中的专注也要实时计入今日时长：按已过去的整分钟数累加，番茄完成后再由 session 接管。
-  const liveFocusMinutes =
-    timer.phase === 'focus' && left > 0 && left < totalSeconds
-      ? Math.floor((totalSeconds - left) / 60)
-      : 0;
+  const liveFocusMinutes = elapsedFocusMinutes(timer, left);
   const minutesToday = recordedMinutes + liveFocusMinutes;
 
   const focusTasks = tasks
