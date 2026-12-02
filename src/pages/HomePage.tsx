@@ -28,10 +28,16 @@ export function HomePage({
 
   const today = todayKey();
   const todaySessions = sessions.filter((session) => session.date === today);
-  const minutesToday = todaySessions.reduce((total, session) => total + session.minutes, 0);
+  const recordedMinutes = todaySessions.reduce((total, session) => total + session.minutes, 0);
   const totalSeconds = Math.max(1, timer.minutes * 60);
   const ratio = Math.min(1, Math.max(0, left / Math.max(1, totalSeconds)));
   const circumference = 2 * Math.PI * 105;
+  // 进行中的专注也要实时计入今日时长：按已过去的整分钟数累加，番茄完成后再由 session 接管。
+  const liveFocusMinutes =
+    timer.phase === 'focus' && left > 0 && left < totalSeconds
+      ? Math.floor((totalSeconds - left) / 60)
+      : 0;
+  const minutesToday = recordedMinutes + liveFocusMinutes;
 
   const focusTasks = tasks
     .filter((task) => !task.done)
@@ -48,8 +54,15 @@ export function HomePage({
       : timer.phase === 'focus'
         ? '▶　开始专注'
         : '▶　开始休息';
-  const roundText =
-    timer.phase === 'focus'
+  // 进度点跟随关联任务的「预计番茄」数；未关联任务时回落到长休息节奏。
+  const estimateTotal = activeTask ? Math.max(1, Math.round(activeTask.estimate)) : 0;
+  const roundTotal = activeTask ? Math.min(12, estimateTotal) : settings.longBreakEvery;
+  const roundDone = activeTask ? Math.min(roundTotal, Math.max(0, activeTask.completed)) : timer.round;
+  const roundText = activeTask
+    ? activeTask.completed >= estimateTotal
+      ? `已完成 ${activeTask.completed} 个番茄`
+      : `第 ${activeTask.completed + 1} 个番茄 · 共 ${estimateTotal} 个`
+    : timer.phase === 'focus'
       ? `第 ${Math.min(timer.round + 1, settings.longBreakEvery)} 个番茄`
       : `本轮已完成 ${timer.round}/${settings.longBreakEvery} 个番茄`;
 
@@ -108,9 +121,9 @@ export function HomePage({
           </div>
 
           <div className="rounds">
-            {Array.from({ length: settings.longBreakEvery }, (_, index) => (
-              <i key={index} className={index < timer.round ? 'filled' : ''}>
-                {index < timer.round ? '✓' : '·'}
+            {Array.from({ length: roundTotal }, (_, index) => (
+              <i key={index} className={index < roundDone ? 'filled' : ''}>
+                {index < roundDone ? '✓' : '·'}
               </i>
             ))}
             <span>{roundText}</span>
