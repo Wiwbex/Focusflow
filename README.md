@@ -55,6 +55,17 @@ pnpm preview    # 本地预览生产构建
 
 部署时把 `dist/` 目录作为静态站点托管即可，支持任意静态文件服务器或 GitHub Pages 等平台。**必须通过 HTTP(S) 访问**（不要直接双击 `dist/index.html`），否则 Service Worker 与通知不可用。
 
+## 在线部署（GitHub Pages）
+
+仓库已内置 `.github/workflows/deploy-pages.yml`：每次推送到 `main`（或手动触发 workflow）时，GitHub Actions 会安装依赖、以子路径基址构建，并发布 `dist/` 到 GitHub Pages。
+
+- 预期在线地址：<https://whys-wang.github.io/Focusflow/>
+- 首次部署需要在仓库 **Settings → Pages → Build and deployment → Source** 选择 **GitHub Actions**（工作流也尝试自动启用）
+- 部署在 `https://<用户名>.github.io/<仓库名>/` 这类子路径时，构建会自动使用 `/<仓库名>/` 作为基址；其他子路径托管可通过环境变量 `VITE_BASE` 指定
+- 托管到域名根路径（如 Netlify / Vercel / 自有服务器）时无需设置，默认 `VITE_BASE=/`
+
+说明：部署上线只是让任何人可以打开应用，**数据仍然只保存在每个访问者自己的浏览器里**，不同用户之间不会共享数据。
+
 ## 测试
 
 ```sh
@@ -84,6 +95,8 @@ pnpm test       # 等价于 pnpm test:e2e
 │  ├─ favicon.svg              # 站点图标
 │  ├─ manifest.webmanifest     # PWA 清单
 │  └─ icons/                   # 192 / 512 / apple-touch 图标
+├─ .github/workflows/
+│  └─ deploy-pages.yml         # 推送 main 后自动构建并部署 GitHub Pages
 ├─ scripts/
 │  ├─ sw-template.js           # Service Worker 模板（注入构建产物清单）
 │  └─ generate-icons.mjs       # 生成标准尺寸 PNG 图标

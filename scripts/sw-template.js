@@ -2,6 +2,8 @@
 const PRECACHE = __FOCUSFLOW_PRECACHE__;
 const VERSION = '__FOCUSFLOW_VERSION__';
 const CACHE = `focusflow-shell-${VERSION}`;
+/* The worker lives at the deploy base root, so this resolves to "/" or "/Focusflow/" etc. */
+const BASE = new URL('./', self.location.href).pathname;
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -41,13 +43,13 @@ self.addEventListener('fetch', (event) => {
           const response = await fetch(request);
           if (response.ok) {
             const cache = await caches.open(CACHE);
-            await cache.put('/index.html', response.clone());
+            await cache.put(`${BASE}index.html`, response.clone());
           }
           return response;
         } catch {
           return (
-            (await caches.match('/index.html')) ||
-            (await caches.match('/')) ||
+            (await caches.match(`${BASE}index.html`)) ||
+            (await caches.match(BASE)) ||
             new Response('FocusFlow 暂时无法加载。请恢复网络后重试。', {
               status: 503,
               headers: { 'Content-Type': 'text/plain; charset=utf-8' },
@@ -79,4 +81,3 @@ self.addEventListener('fetch', (event) => {
     })(),
   );
 });
-
