@@ -320,7 +320,7 @@ try {
     }
   });
 
-  await test('JSON 备份恢复、CSV 导出、ICS 导出与重复导入拦截', async () => {
+  await test('JSON 备份恢复，CSV / ICS 入口已彻底移除', async () => {
     const { context, page } = await newPage(browser);
     try {
       await addTask(page, '备份测试任务', 1);
@@ -334,19 +334,16 @@ try {
       await page.getByLabel('日程名称').fill('备份测试日程');
       await page.getByRole('button', { name: '保存日程' }).click();
       await page.screenshot({ path: path.join(shots, 'e2e-calendar.png'), fullPage: true });
+      assert.equal(await page.getByRole('button', { name: /导出 ICS|导入 ICS/ }).count(), 0);
+      assert.equal(await page.locator('input[accept*=".ics"]').count(), 0);
 
       await sideNav(page, '统计');
       await page.screenshot({ path: path.join(shots, 'e2e-stats.png'), fullPage: true });
-      const csvDownloadPromise = page.waitForEvent('download');
-      await page.getByRole('button', { name: /导出 CSV/ }).click();
-      const csvDownload = await csvDownloadPromise;
-      const csvPath = path.join(artifacts, 'statistics.csv');
-      await csvDownload.saveAs(csvPath);
-      const csv = readFileSync(csvPath, 'utf8');
-      assert.ok(csv.startsWith('\uFEFF日期,任务,专注分钟,完成时间'));
+      assert.equal(await page.getByRole('button', { name: /导出 CSV/ }).count(), 0);
 
       await sideNav(page, '设置');
       await page.screenshot({ path: path.join(shots, 'e2e-settings.png'), fullPage: true });
+      assert.equal(await page.getByRole('button', { name: /导出 CSV|导出 ICS/ }).count(), 0);
       const jsonDownloadPromise = page.waitForEvent('download');
       await page.getByRole('button', { name: /导出 JSON 备份/ }).click();
       const jsonDownload = await jsonDownloadPromise;
@@ -367,19 +364,6 @@ try {
       await sideNav(page, '任务');
       await page.locator('.task-row').filter({ hasText: '备份测试任务' }).waitFor();
       assert.equal(await page.locator('.task-row').filter({ hasText: '恢复时应被移除' }).count(), 0);
-
-      await sideNav(page, '日历');
-      const icsDownloadPromise = page.waitForEvent('download');
-      await page.getByRole('button', { name: /导出 ICS/ }).click();
-      const icsDownload = await icsDownloadPromise;
-      const icsPath = path.join(artifacts, 'calendar.ics');
-      await icsDownload.saveAs(icsPath);
-      const ics = readFileSync(icsPath, 'utf8');
-      assert.match(ics, /BEGIN:VCALENDAR/);
-      assert.match(ics, /SUMMARY:备份测试日程/);
-
-      await page.locator('input[type="file"][accept*=".ics"]').setInputFiles(icsPath);
-      await page.getByText(/已跳过 1 条重复或不支持的日程/).waitFor({ timeout: 4000 });
     } finally {
       await context.close();
     }

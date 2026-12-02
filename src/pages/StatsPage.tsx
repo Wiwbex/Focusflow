@@ -1,10 +1,7 @@
 import { useMemo } from 'react';
 import { useApp } from '../store/AppStore';
 import { useTimer } from '../hooks/TimerProvider';
-import { useUI } from '../components/UIProvider';
 import { Chart, PageTitle, Progress, Stat } from '../components/ui';
-import { buildSessionsCsv } from '../lib/csv';
-import { downloadFile } from '../lib/download';
 import { elapsedFocusMinutes } from '../lib/timer';
 import {
   addDays,
@@ -22,7 +19,6 @@ import {
 export function StatsPage() {
   const { data } = useApp();
   const { left } = useTimer();
-  const { toast } = useUI();
   const { sessions, tasks, settings, timer } = data;
   const today = todayKey();
   // 进行中的专注同样计入统计，避免首页与统计页口径不一致；番茄完成后由 session 接管。
@@ -91,15 +87,6 @@ export function StatsPage() {
   }, [sessions, tasks, liveMinutes, timer.activeTaskId]);
   const maxSpend = Math.max(1, ...spends.map((item) => item.minutes));
 
-  const exportCsv = () => {
-    if (sessions.length === 0) {
-      toast('还没有可导出的专注记录。');
-      return;
-    }
-    downloadFile('focusflow-statistics.csv', buildSessionsCsv(sessions, tasks), 'text/csv;charset=utf-8');
-    toast('统计数据已导出为 CSV。');
-  };
-
   return (
     <div className="content">
       <PageTitle eyebrow="YOUR PROGRESS" title="统计" desc="看见每一份投入，持续走得更远。" />
@@ -146,9 +133,6 @@ export function StatsPage() {
       </section>
 
       <div className="stats-actions">
-        <button className="btn soft" onClick={exportCsv}>
-          ↓　导出 CSV 数据
-        </button>
         <small>专注时长包含进行中的这一段，番茄个数按已完成统计；不会上传任何数据。</small>
       </div>
     </div>

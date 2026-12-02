@@ -1,11 +1,8 @@
-import { useRef, useState } from 'react';
-import type { ChangeEvent } from 'react';
+import { useState } from 'react';
 import { useApp } from '../store/AppStore';
 import { useUI } from '../components/UIProvider';
 import { EventDialog } from '../components/EventDialog';
 import { Empty, PageTitle } from '../components/ui';
-import { downloadFile } from '../lib/download';
-import { buildIcs, parseIcs } from '../lib/ics';
 import {
   addDays,
   addMonths,
@@ -25,12 +22,11 @@ type View = 'month' | 'week' | 'day';
 type DialogState = { event: CalendarEvent | null; date: string };
 
 export function CalendarPage() {
-  const { data, upsertEvent, deleteEvent, toggleEventDone, update } = useApp();
+  const { data, upsertEvent, deleteEvent, toggleEventDone } = useApp();
   const { toast, confirm } = useUI();
   const [view, setView] = useState<View>('month');
   const [anchor, setAnchor] = useState(() => new Date());
   const [dialog, setDialog] = useState<DialogState | null>(null);
-  const fileInput = useRef<HTMLInputElement>(null);
 
   const today = todayKey();
   const eventsFor = (key: string) =>
@@ -72,34 +68,6 @@ export function CalendarPage() {
     deleteEvent(target.id);
     setDialog(null);
     toast('日程已删除。');
-  };
-
-  const exportIcs = () => {
-    if (data.events.length === 0) {
-      toast('还没有可导出的日程。');
-      return;
-    }
-    downloadFile('focusflow-calendar.ics', buildIcs(data.events, data.tasks), 'text/calendar;charset=utf-8');
-    toast('ICS 文件已导出。');
-  };
-
-  const importIcs = async (event: ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    event.target.value = '';
-    if (!file) return;
-    try {
-      const text = await file.text();
-      const existing = new Set(data.events.map((item) => item.uid));
-      const result = parseIcs(text, existing);
-      if (result.events.length === 0) {
-        toast(result.parsed === 0 ? '没有识别到可导入的日程。' : `已跳过 ${result.skipped} 条重复或不支持的日程。`);
-        return;
-      }
-      update((prev) => ({ ...prev, events: [...prev.events, ...result.events] }));
-      toast(`已导入 ${result.events.length} 条日程${result.skipped ? `，跳过 ${result.skipped} 条` : ''}。`);
-    } catch {
-      toast('ICS 文件读取失败。');
-    }
   };
 
   const dayCell = (date: Date) => {
@@ -183,19 +151,6 @@ export function CalendarPage() {
               {item === 'month' ? '月' : item === 'week' ? '周' : '日'}视图
             </button>
           ))}
-          <button className="btn soft" onClick={exportIcs}>
-            ↓　导出 ICS
-          </button>
-          <button className="btn soft" onClick={() => fileInput.current?.click()}>
-            ↑　导入 ICS
-          </button>
-          <input
-            ref={fileInput}
-            className="file"
-            type="file"
-            accept=".ics,text/calendar"
-            onChange={(event) => void importIcs(event)}
-          />
         </div>
       </div>
 
@@ -276,11 +231,6 @@ export function CalendarPage() {
           </div>
         )}
       </section>
-
-      <p className="cal-note">
-        ICS 可与 Outlook、Apple 日历、Google 日历等交换日程。这是<b>手动文件导入 / 导出</b>，不是实时同步，也不连接 Windows
-        任务栏日历。
-      </p>
 
       <section className="card today-events">
         <h3>
