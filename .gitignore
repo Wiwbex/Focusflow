@@ -13,3 +13,4 @@ Thumbs.db
 .shots/
 test-results/
 playwright-report/
+.workbuddy/
