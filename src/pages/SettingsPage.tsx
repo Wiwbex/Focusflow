@@ -2,12 +2,10 @@ import { useRef, useState } from 'react';
 import type { ChangeEvent } from 'react';
 import { useApp } from '../store/AppStore';
 import { useUI } from '../components/UIProvider';
-import { buildSessionsCsv } from '../lib/csv';
 import { downloadFile } from '../lib/download';
 import { normalizeData } from '../lib/storage';
 import { notificationPermission, requestNotificationPermission } from '../lib/notify';
 import { playChime } from '../lib/sound';
-import { buildIcs } from '../lib/ics';
 import { todayKey } from '../lib/date';
 import { NumberSetting, PageTitle, Segmented, SettingsCard, Toggle } from '../components/ui';
 import type { ThemeMode } from '../types';
@@ -56,24 +54,6 @@ export function SettingsPage() {
     } catch {
       toast('备份文件读取失败。');
     }
-  };
-
-  const exportCsv = () => {
-    if (data.sessions.length === 0) {
-      toast('还没有可导出的专注记录。');
-      return;
-    }
-    downloadFile('focusflow-statistics.csv', buildSessionsCsv(data.sessions, data.tasks), 'text/csv;charset=utf-8');
-    toast('统计数据已导出为 CSV。');
-  };
-
-  const exportIcs = () => {
-    if (data.events.length === 0) {
-      toast('还没有可导出的日程。');
-      return;
-    }
-    downloadFile('focusflow-calendar.ics', buildIcs(data.events, data.tasks), 'text/calendar;charset=utf-8');
-    toast('日程已导出为 ICS。');
   };
 
   const toggleNotifications = async (enabled: boolean) => {
@@ -204,7 +184,9 @@ export function SettingsPage() {
               onChange={(value) => void toggleNotifications(value)}
             />
           </SettingsCard>
+        </div>
 
+        <div>
           <SettingsCard title="外观" desc="深色模式适合夜间专注">
             <Segmented<ThemeMode>
               label="主题"
@@ -217,9 +199,7 @@ export function SettingsPage() {
               onChange={(value) => setSettings({ theme: value })}
             />
           </SettingsCard>
-        </div>
 
-        <div>
           <SettingsCard title="数据管理" desc="核心数据存储在 IndexedDB，localStorage 仅保存轻量设置">
             <div className="data-buttons">
               <button className="btn soft wide" onClick={exportJson}>
@@ -239,24 +219,10 @@ export function SettingsPage() {
             <p className="privacy">◈ 无账号、无云端上传。只有浏览器无法使用 IndexedDB 时，才会退回到 localStorage 保存完整数据；请定期导出备份。</p>
           </SettingsCard>
 
-          <SettingsCard title="导出与交换" desc="标准文件格式，方便在其他工具中使用">
-            <div className="data-buttons">
-              <button className="btn soft wide" onClick={exportCsv}>
-                ↓　导出统计 CSV
-              </button>
-              <button className="btn soft wide" onClick={exportIcs}>
-                ↓　导出日程 ICS
-              </button>
-            </div>
-            <p className="privacy">
-              CSV 用于表格分析；ICS 用于与 Outlook、Apple 日历等手动交换日程。两者都是文件导出，不是实时同步。
-            </p>
-          </SettingsCard>
-
           <SettingsCard title="隐私与系统集成" desc="关于 Windows 任务栏日历">
             <p className="privacy block">
               网页应用无法可靠、免权限地读写 Windows 11 右下角任务栏日历。FocusFlow
-              因此不承诺实时双向同步，也不尝试修改系统注册表或安装后台服务。若需跨设备查看，请导出 ICS
+              因此不承诺实时双向同步，也不尝试修改系统注册表或安装后台服务。若需跨设备查看，可在日历页导出 ICS
               后手动导入系统日历。
             </p>
             <div className="danger-zone">
