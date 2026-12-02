@@ -272,7 +272,29 @@ try {
       await sideNav(page, '任务');
       const row = page.locator('.task-row').filter({ hasText: '线性代数复习（修订）' });
       assert.match(await row.locator('.task-pom span').textContent(), /1\/2/);
-      await row.getByRole('button', { name: /完成 线性代数复习/ }).click();
+
+      // 完成第二个番茄后，首页应进入「任务已完成」状态，而不是继续允许开始新的番茄
+      await sideNav(page, '首页');
+      await page.locator('.controls .btn.ghost').click();
+      await sleep(250);
+      await completeCurrentFocus(page);
+      await waitForPhase(page, '短暂休息');
+      await page.locator('.controls .btn.ghost').click();
+      await waitForCondition(
+        async () => ((await page.locator('.pill').innerText()) ?? '').includes('任务已完成'),
+        '关联任务番茄完成后进入「任务已完成」状态',
+      );
+      assert.match(await page.locator('.timer-head h2').innerText(), /任务已完成/);
+      assert.match(await page.locator('.controls .btn.primary').innerText(), /完成任务/);
+      await page.screenshot({ path: path.join(shots, 'e2e-task-done.png'), fullPage: true });
+
+      await page.locator('.controls .btn.primary').click();
+      await waitForCondition(
+        async () => (await page.getByLabel('将番茄关联到任务').inputValue()) === '',
+        '任务完成后解除与计时器的关联',
+      );
+
+      await sideNav(page, '任务');
       assert.ok((await row.getAttribute('class'))?.includes('done'));
 
       await row.getByRole('button', { name: '删除任务' }).click();

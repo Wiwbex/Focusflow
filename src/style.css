@@ -270,3 +270,22 @@ html[data-theme='dark'] .month-nav b {
 html[data-theme=dark] .number input {
   color: var(--text);
 }
+
+/* ================= 首页：关联任务番茄已全部完成 ================= */
+.pill.done {
+  background: #e9f6f0;
+  color: #4f9c78;
+}
+
+.pill.done i {
+  background: #60ad89;
+}
+
+html[data-theme=dark] .pill.done {
+  background: #2b3b35;
+  color: #8fcfae;
+}
+
+html[data-theme=dark] .pill.done i {
+  background: #7cc4a2;
+}

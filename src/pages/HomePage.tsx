@@ -31,7 +31,15 @@ export function HomePage({
   const todaySessions = sessions.filter((session) => session.date === today);
   const recordedMinutes = todaySessions.reduce((total, session) => total + session.minutes, 0);
   const totalSeconds = Math.max(1, timer.minutes * 60);
-  const ratio = Math.min(1, Math.max(0, left / Math.max(1, totalSeconds)));
+  const activeTask = tasks.find((task) => task.id === timer.activeTaskId);
+  // 进度点跟随关联任务的「预计番茄」数；未关联任务时回落到长休息节奏。
+  const estimateTotal = activeTask ? Math.max(1, Math.round(activeTask.estimate)) : 0;
+  const roundTotal = activeTask ? Math.min(12, estimateTotal) : settings.longBreakEvery;
+  const roundDone = activeTask ? Math.min(roundTotal, Math.max(0, activeTask.completed)) : timer.round;
+  // 关联任务的番茄已全部完成、且当前没有进行中的专注时，切到「任务已完成」，不再默认再开一个番茄。
+  const taskCleared = !!activeTask && activeTask.completed >= estimateTotal;
+  const showTaskDone = taskCleared && timer.phase === 'focus' && !running && left >= totalSeconds;
+  const ratio = showTaskDone ? 1 : Math.min(1, Math.max(0, left / Math.max(1, totalSeconds)));
   const circumference = 2 * Math.PI * 105;
   // 进行中的专注也要实时计入今日时长：按已过去的整分钟数累加，番茄完成后再由 session 接管。
   const liveFocusMinutes = elapsedFocusMinutes(timer, left);
@@ -41,21 +49,26 @@ export function HomePage({
     .filter((task) => !task.done)
     .sort((a, b) => ORDER[a.priority] - ORDER[b.priority] || (a.due || '9999').localeCompare(b.due || '9999'))
     .slice(0, 4);
-  const activeTask = tasks.find((task) => task.id === timer.activeTaskId);
 
   const paused = !running && left < totalSeconds;
-  const status = running ? (timer.phase === 'focus' ? '正在专注' : '正在休息') : paused ? '已暂停' : '准备开始';
-  const primaryLabel = running
-    ? 'Ⅱ　暂停'
-    : paused
-      ? '▶　继续'
-      : timer.phase === 'focus'
-        ? '▶　开始专注'
-        : '▶　开始休息';
-  // 进度点跟随关联任务的「预计番茄」数；未关联任务时回落到长休息节奏。
-  const estimateTotal = activeTask ? Math.max(1, Math.round(activeTask.estimate)) : 0;
-  const roundTotal = activeTask ? Math.min(12, estimateTotal) : settings.longBreakEvery;
-  const roundDone = activeTask ? Math.min(roundTotal, Math.max(0, activeTask.completed)) : timer.round;
+  const status = showTaskDone
+    ? '任务已完成'
+    : running
+      ? timer.phase === 'focus'
+        ? '正在专注'
+        : '正在休息'
+      : paused
+        ? '已暂停'
+        : '准备开始';
+  const primaryLabel = showTaskDone
+    ? '✓　完成任务'
+    : running
+      ? 'Ⅱ　暂停'
+      : paused
+        ? '▶　继续'
+        : timer.phase === 'focus'
+          ? '▶　开始专注'
+          : '▶　开始休息';
   const roundText = activeTask
     ? activeTask.completed >= estimateTotal
       ? `已完成 ${activeTask.completed} 个番茄`
@@ -63,6 +76,12 @@ export function HomePage({
     : timer.phase === 'focus'
       ? `第 ${Math.min(timer.round + 1, settings.longBreakEvery)} 个番茄`
       : `本轮已完成 ${timer.round}/${settings.longBreakEvery} 个番茄`;
+
+  const finishTask = () => {
+    if (!activeTask) return;
+    toggleTaskDone(activeTask.id);
+    toast(`「${activeTask.title}」已标记完成。`);
+  };
 
   return (
     <div className="content home">
@@ -85,12 +104,16 @@ export function HomePage({
         <section className="timer-card" aria-live="polite">
           <div className="timer-head">
             <div>
-              <span className="pill">
+              <span className={`pill${showTaskDone ? ' done' : ''}`}>
                 <i className={running ? 'blink' : ''} />
                 {status}
               </span>
-              <h2>{PHASE_TITLE[timer.phase]}</h2>
-              <p>{PHASE_DESC[timer.phase]}</p>
+              <h2>{showTaskDone ? '任务已完成' : PHASE_TITLE[timer.phase]}</h2>
+              <p>
+                {showTaskDone
+                  ? `「${activeTask?.title ?? ''}」的 ${activeTask?.completed ?? 0} 个番茄已全部完成。`
+                  : PHASE_DESC[timer.phase]}
+              </p>
             </div>
             <button className="icon-btn" title="重置当前阶段" aria-label="重置当前阶段" onClick={reset}>
               ↻
@@ -98,7 +121,11 @@ export function HomePage({
           </div>
 
           <div className="ring-wrap">
-            <svg viewBox="0 0 240 240" role="img" aria-label={`剩余 ${left} 秒`}>
+            <svg
+              viewBox="0 0 240 240"
+              role="img"
+              aria-label={showTaskDone ? '关联任务的番茄已全部完成' : `剩余 ${left} 秒`}
+            >
               <circle className="track" cx="120" cy="120" r="105" />
               <circle
                 className="arc"
@@ -109,12 +136,21 @@ export function HomePage({
               />
             </svg>
             <div className="digits">
-              <b>
-                {String(Math.floor(left / 60)).padStart(2, '0')}
-                <i>:</i>
-                {String(left % 60).padStart(2, '0')}
-              </b>
-              <small>{timer.phase === 'focus' ? '专注时间' : '休息时间'}</small>
+              {showTaskDone ? (
+                <>
+                  <b>✓</b>
+                  <small>全部完成</small>
+                </>
+              ) : (
+                <>
+                  <b>
+                    {String(Math.floor(left / 60)).padStart(2, '0')}
+                    <i>:</i>
+                    {String(left % 60).padStart(2, '0')}
+                  </b>
+                  <small>{timer.phase === 'focus' ? '专注时间' : '休息时间'}</small>
+                </>
+              )}
             </div>
           </div>
 
@@ -128,14 +164,14 @@ export function HomePage({
           </div>
 
           <div className="controls">
-            <button className="btn primary" onClick={toggle}>
+            <button className="btn primary" onClick={showTaskDone ? finishTask : toggle}>
               {primaryLabel}
             </button>
-            <button className="btn ghost" onClick={skip}>
-              跳过 →
+            <button className="btn ghost" onClick={showTaskDone ? toggle : skip}>
+              {showTaskDone ? '再专注一个' : '跳过 →'}
             </button>
           </div>
-          <p className="key-hint">空格键 开始 / 暂停</p>
+          <p className="key-hint">{showTaskDone ? '空格键 再专注一个' : '空格键 开始 / 暂停'}</p>
 
           <div className="associate">
             ◉

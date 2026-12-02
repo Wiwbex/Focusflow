@@ -119,14 +119,23 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const toggleTaskDone = useCallback((id: string) => {
-    setData((prev) => ({
-      ...prev,
-      tasks: prev.tasks.map((task) => {
-        if (task.id !== id) return task;
-        const done = !task.done;
-        return { ...task, done, completedAt: done ? Date.now() : null, updatedAt: Date.now() };
-      }),
-    }));
+    setData((prev) => {
+      const target = prev.tasks.find((task) => task.id === id);
+      const nextDone = target ? !target.done : false;
+      return {
+        ...prev,
+        tasks: prev.tasks.map((task) => {
+          if (task.id !== id) return task;
+          const done = !task.done;
+          return { ...task, done, completedAt: done ? Date.now() : null, updatedAt: Date.now() };
+        }),
+        // 任务完成后不再作为计时器关联对象，避免已完成的任务继续累计番茄。
+        timer:
+          nextDone && prev.timer.activeTaskId === id
+            ? { ...prev.timer, activeTaskId: '' }
+            : prev.timer,
+      };
+    });
   }, []);
 
   const deleteTask = useCallback((id: string) => {
