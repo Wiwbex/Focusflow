@@ -3,7 +3,7 @@ import { useTimer } from '../hooks/TimerProvider';
 import { useUI } from '../components/UIProvider';
 import { Metric, PriorityBadge, Progress } from '../components/ui';
 import { minutesText, todayKey } from '../lib/date';
-import { elapsedFocusMinutes } from '../lib/timer';
+import { elapsedFocusMinutes, attributedTaskId } from '../lib/timer';
 import type { Priority } from '../types';
 
 const PHASE_TITLE = { focus: '专注时刻', short: '短暂休息', long: '好好放松' } as const;
@@ -31,7 +31,11 @@ export function HomePage({
   const todaySessions = sessions.filter((session) => session.date === today);
   const recordedMinutes = todaySessions.reduce((total, session) => total + session.minutes, 0);
   const totalSeconds = Math.max(1, timer.minutes * 60);
-  const activeTask = tasks.find((task) => task.id === timer.activeTaskId);
+  // 本轮专注归属的任务：开始后即锁定，中途改下拉只影响下一轮，不会把这些分钟搬走。
+  const focusTask = attributedTaskId(timer);
+  const activeTask = tasks.find((task) => task.id === focusTask);
+  // 专注已经开始（含暂停中），此时不允许更换归属任务。
+  const focusInProgress = timer.phase === 'focus' && (running || left < totalSeconds);
   // 进度点跟随关联任务的「预计番茄」数；未关联任务时回落到长休息节奏。
   const estimateTotal = activeTask ? Math.max(1, Math.round(activeTask.estimate)) : 0;
   const roundTotal = activeTask ? Math.min(12, estimateTotal) : settings.longBreakEvery;
@@ -176,9 +180,16 @@ export function HomePage({
           <div className="associate">
             ◉
             <select
-              value={timer.activeTaskId}
+              value={focusTask}
               aria-label="将番茄关联到任务"
+              disabled={focusInProgress}
+              title={
+                focusInProgress
+                  ? `本次专注已锁定「${activeTask?.title ?? '未关联任务'}」，结束后可切换`
+                  : '选择这一轮专注要计入的任务'
+              }
               onChange={(event) => {
+                if (focusInProgress) return;
                 setTimer({ activeTaskId: event.target.value });
                 const task = tasks.find((item) => item.id === event.target.value);
                 if (task) toast(`当前番茄已关联「${task.title}」`);
@@ -186,7 +197,7 @@ export function HomePage({
             >
               <option value="">将番茄关联到任务</option>
               {tasks
-                .filter((task) => !task.done)
+                .filter((task) => !task.done || task.id === focusTask)
                 .map((task) => (
                   <option key={task.id} value={task.id}>
                     {task.title}
@@ -195,7 +206,7 @@ export function HomePage({
             </select>
             {activeTask && (
               <small className="associate-meta">
-                {activeTask.completed}/{activeTask.estimate} 个
+                {focusInProgress ? '本次已锁定' : `${activeTask.completed}/${activeTask.estimate} 个`}
               </small>
             )}
           </div>
@@ -254,6 +265,12 @@ export function HomePage({
                   className="preview-title"
                   title="设为当前专注任务"
                   onClick={() => {
+                    if (focusInProgress) {
+                      toast(
+                        `专注进行中，本次时长已计入「${activeTask?.title ?? '未关联任务'}」，结束后再切换。`,
+                      );
+                      return;
+                    }
                     setTimer({ activeTaskId: task.id });
                     toast(`当前番茄已关联「${task.title}」`);
                   }}

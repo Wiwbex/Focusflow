@@ -363,6 +363,8 @@ function normalizeTimer(value: unknown, settings: Settings): TimerState {
     minutes,
     round: Math.round(num(raw.round, 0, 0, 8)),
     activeTaskId: str(raw.activeTaskId),
+    // 旧数据没有这个字段：null 表示尚未锁定，读取时回落到 activeTaskId。
+    focusTaskId: typeof raw.focusTaskId === 'string' ? raw.focusTaskId : null,
   };
 }
 
@@ -391,6 +393,10 @@ export function normalizeData(value: unknown): AppData | null {
   // 旧数据或备份里可能残留「已完成 / 已删除任务」作为当前专注对象，载入时清理。
   if (timer.activeTaskId && !tasks.some((task) => task.id === timer.activeTaskId && !task.done)) {
     timer.activeTaskId = '';
+  }
+  // 锁定的归属任务已被删除时解除锁定，避免把分钟记到一个不存在的任务上。
+  if (timer.focusTaskId && !tasks.some((task) => task.id === timer.focusTaskId)) {
+    timer.focusTaskId = null;
   }
   return {
     version: 2,

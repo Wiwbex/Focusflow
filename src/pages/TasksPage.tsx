@@ -5,7 +5,7 @@ import { useUI } from '../components/UIProvider';
 import { TaskDialog } from '../components/TaskDialog';
 import { Empty, Metric, PageTitle, PriorityBadge, Progress } from '../components/ui';
 import { minutesText, todayKey } from '../lib/date';
-import { elapsedFocusMinutes } from '../lib/timer';
+import { attributedTaskId, elapsedFocusMinutes } from '../lib/timer';
 import type { Priority, Task, TaskDraft } from '../types';
 
 type Filter = 'all' | 'active' | 'done';
@@ -29,7 +29,7 @@ function dueText(task: Task): { text: string; overdue: boolean } {
 
 export function TasksPage({ goHome }: { goHome: () => void }) {
   const { data, upsertTask, toggleTaskDone, deleteTask, setTimer } = useApp();
-  const { left } = useTimer();
+  const { left, running } = useTimer();
   const { toast, confirm } = useUI();
   const [editing, setEditing] = useState<Task | null | undefined>(undefined);
   const [filter, setFilter] = useState<Filter>('all');
@@ -48,10 +48,15 @@ export function TasksPage({ goHome }: { goHome: () => void }) {
     return list;
   }, [data.tasks, filter, sort]);
 
-  // 进行中的专注实时累加到当前关联任务上，番茄完成后由 task.minutes 接管，不会重复计数。
+  // 进行中的专注实时累加到「开始时就锁定」的任务上，番茄完成后由 task.minutes 接管，不会重复计数。
   const liveMinutes = elapsedFocusMinutes(data.timer, left);
-  const liveTaskId = liveMinutes > 0 ? data.timer.activeTaskId : '';
+  const focusTaskId = attributedTaskId(data.timer);
+  const liveTaskId = liveMinutes > 0 ? focusTaskId : '';
   const taskMinutes = (task: Task) => task.minutes + (task.id === liveTaskId ? liveMinutes : 0);
+  // 专注已经开始（含暂停中）时不允许换任务，否则会让人以为这些分钟跟着换了归属。
+  const focusInProgress =
+    data.timer.phase === 'focus' &&
+    (running || left < Math.max(1, data.timer.minutes * 60));
 
   const totalMinutes = data.tasks.reduce((total, task) => total + taskMinutes(task), 0);
   const doneCount = data.tasks.filter((task) => task.done).length;
@@ -77,6 +82,11 @@ export function TasksPage({ goHome }: { goHome: () => void }) {
   const focusTask = (task: Task) => {
     if (task.done) {
       toast('任务已完成，取消勾选后才能继续专注。');
+      return;
+    }
+    if (focusInProgress && task.id !== focusTaskId) {
+      const locked = data.tasks.find((item) => item.id === focusTaskId);
+      toast(`专注进行中，本次时长已计入「${locked?.title ?? '未关联任务'}」，结束后再切换。`);
       return;
     }
     setTimer({ activeTaskId: task.id });

@@ -76,10 +76,15 @@ export function TimerProvider({ children }: { children: ReactNode }) {
         const leftNow = t.endAt ? Math.max(0, Math.ceil((t.endAt - Date.now()) / 1000)) : t.remaining;
         return { ...prev, timer: { ...t, running: false, endAt: null, remaining: leftNow } };
       }
-      const seconds = t.remaining > 0 ? t.remaining : phaseDuration(t.phase, prev.settings) * 60;
+      const full = phaseDuration(t.phase, prev.settings) * 60;
+      const seconds = t.remaining > 0 ? t.remaining : full;
+      // 只有「全新一轮专注」才开始锁定归属；继续暂停中的那一段沿用原来的锁定，
+      // 否则暂停后换任务再把时间接上去，等于把已过去的分钟搬了家。
+      const freshFocus = t.phase === 'focus' && (t.remaining >= full || t.remaining <= 0);
+      const focusTaskId = freshFocus ? t.activeTaskId : t.focusTaskId;
       return {
         ...prev,
-        timer: { ...t, running: true, endAt: Date.now() + seconds * 1000, remaining: seconds },
+        timer: { ...t, running: true, endAt: Date.now() + seconds * 1000, remaining: seconds, focusTaskId },
       };
     });
   }, [update]);
@@ -95,6 +100,8 @@ export function TimerProvider({ children }: { children: ReactNode }) {
           endAt: null,
           remaining: minutes * 60,
           minutes,
+          // 重置等于作废这一段，下一次开始会重新锁定到当时选中的任务。
+          focusTaskId: null,
         },
       };
     });

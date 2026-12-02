@@ -314,6 +314,69 @@ try {
     }
   });
 
+  await test('专注归属在计时中不会被切换任务搬走', async () => {
+    const { context, page } = await newPage(browser);
+    try {
+      await addTask(page, '背单词', 5);
+      await addTask(page, '数学', 2);
+      await sideNav(page, '首页');
+      await sleep(450);
+      const start = await readData(page);
+      const words = start.tasks.find((item) => item.title === '背单词');
+      const math = start.tasks.find((item) => item.title === '数学');
+      assert.ok(words && math);
+
+      await page.getByLabel('将番茄关联到任务').selectOption(words.id);
+      await sleep(200);
+      await completeCurrentFocus(page, 1);
+      await sleep(500);
+
+      const select = page.getByLabel('将番茄关联到任务');
+      assert.equal(await select.isDisabled(), true, '专注进行中不允许中途换任务');
+      const running = await readData(page);
+      assert.equal(running.timer.focusTaskId, words.id, '开始时应锁定归属任务');
+      assert.match(await page.locator('.associate-meta').innerText(), /本次已锁定/);
+
+      // 任务页的 ▶ 在专注中应被拒绝，不能把已过去的分钟改记到别的任务
+      await sideNav(page, '任务');
+      await page
+        .locator('.task-row')
+        .filter({ hasText: '数学' })
+        .getByRole('button', { name: '设为当前专注任务' })
+        .click();
+      await page.getByText(/专注进行中，本次时长已计入「背单词」/).waitFor({ timeout: 4000 });
+      const blocked = await readData(page);
+      assert.equal(blocked.timer.activeTaskId, words.id, '专注中切换任务应被拒绝');
+
+      await sideNav(page, '统计');
+      await sleep(300);
+      const spends = await page.locator('.spend-row b').allInnerTexts();
+      assert.deepEqual(spends, ['背单词'], '进行中的专注只应记在开始时的任务上');
+
+      // 跑满整个番茄后，session 与 task.minutes 都应记在背单词上
+      await sideNav(page, '首页');
+      await sleep(200);
+      await advanceClock(page, 25 * 60 * 1000);
+      await waitForPhase(page, '短暂休息');
+      await sleep(450);
+      const done = await readData(page);
+      const wordsAfter = done.tasks.find((item) => item.id === words.id);
+      const mathAfter = done.tasks.find((item) => item.id === math.id);
+      assert.equal(done.sessions[0].taskId, words.id);
+      assert.equal(wordsAfter.minutes, 25);
+      assert.equal(mathAfter.minutes, 0);
+      assert.equal(done.timer.focusTaskId, null, '番茄结束后解除锁定');
+
+      // 休息阶段允许先选好下一轮的任务，下一轮再锁定新的归属
+      assert.equal(await page.getByLabel('将番茄关联到任务').isDisabled(), false);
+      await page.getByLabel('将番茄关联到任务').selectOption(math.id);
+      await sleep(250);
+      assert.equal((await readData(page)).timer.activeTaskId, math.id);
+    } finally {
+      await context.close();
+    }
+  });
+
   await test('日历月/周/日视图与日程完整 CRUD', async () => {
     const { context, page } = await newPage(browser);
     try {

@@ -289,3 +289,14 @@ html[data-theme=dark] .pill.done {
 html[data-theme=dark] .pill.done i {
   background: #7cc4a2;
 }
+
+/* ================= 专注进行中：归属任务已锁定 ================= */
+.associate select:disabled {
+  color: #8b8f99;
+  opacity: 1;
+  cursor: not-allowed;
+}
+
+html[data-theme=dark] .associate select:disabled {
+  color: #9a9da7;
+}

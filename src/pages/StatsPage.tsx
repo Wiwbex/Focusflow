@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import { useApp } from '../store/AppStore';
 import { useTimer } from '../hooks/TimerProvider';
 import { Chart, PageTitle, Progress, Stat } from '../components/ui';
-import { elapsedFocusMinutes } from '../lib/timer';
+import { attributedTaskId, elapsedFocusMinutes } from '../lib/timer';
 import {
   addDays,
   dateKey,
@@ -23,6 +23,8 @@ export function StatsPage() {
   const today = todayKey();
   // 进行中的专注同样计入统计，避免首页与统计页口径不一致；番茄完成后由 session 接管。
   const liveMinutes = elapsedFocusMinutes(timer, left);
+  // 归属任务取自开始时锁定的那个，不跟随下拉里后来选中的任务。
+  const liveTaskId = attributedTaskId(timer);
 
   const weekStart = startOfWeek(new Date());
   const weekKeys = new Set(Array.from({ length: 7 }, (_, i) => dateKey(addDays(weekStart, i))));
@@ -73,7 +75,7 @@ export function StatsPage() {
       totals.set(key, (totals.get(key) ?? 0) + session.minutes);
     }
     if (liveMinutes > 0) {
-      const key = timer.activeTaskId || 'none';
+      const key = liveTaskId || 'none';
       totals.set(key, (totals.get(key) ?? 0) + liveMinutes);
     }
     return [...totals.entries()]
@@ -84,7 +86,7 @@ export function StatsPage() {
       }))
       .sort((a, b) => b.minutes - a.minutes)
       .slice(0, 5);
-  }, [sessions, tasks, liveMinutes, timer.activeTaskId]);
+  }, [sessions, tasks, liveMinutes, liveTaskId]);
   const maxSpend = Math.max(1, ...spends.map((item) => item.minutes));
 
   return (

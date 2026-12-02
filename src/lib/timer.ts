@@ -9,6 +9,14 @@ export function phaseDuration(phase: Phase, settings: Settings): number {
 }
 
 /**
+ * 这一轮专注实际计入的任务：优先用开始时锁定的 focusTaskId，
+ * 只有尚未锁定时（旧数据、还没开始）才回落到当前下拉关联的任务。
+ */
+export function attributedTaskId(timer: TimerState): string {
+  return timer.focusTaskId ?? timer.activeTaskId;
+}
+
+/**
  * 进行中的专注已经过的整分钟数，用于让「专注时长」实时增长。
  * 未开始、已完成或处于休息阶段时返回 0；番茄完成后由 session 记录接管，不会重复计数。
  */
@@ -35,9 +43,11 @@ export function completePhase(data: AppData, now: number): CompleteResult | null
     const sessionDate = dateKey(new Date(timer.endAt));
     const rounded = timer.round + 1;
     const next: Phase = rounded >= settings.longBreakEvery ? 'long' : 'short';
-    const tasks = timer.activeTaskId
+    // 结算用的是开始时就锁定的任务，而不是此刻下拉里选中的任务。
+    const taskId = attributedTaskId(timer);
+    const tasks = taskId
       ? data.tasks.map((task) =>
-          task.id === timer.activeTaskId
+          task.id === taskId
             ? {
                 ...task,
                 completed: task.completed + 1,
@@ -57,7 +67,7 @@ export function completePhase(data: AppData, now: number): CompleteResult | null
           ...data.sessions,
           {
             id: uid(),
-            taskId: timer.activeTaskId,
+            taskId,
             date: sessionDate,
             minutes: timer.minutes,
             phase: 'focus',
@@ -72,6 +82,7 @@ export function completePhase(data: AppData, now: number): CompleteResult | null
           remaining: phaseDuration(next, settings) * 60,
           minutes: phaseDuration(next, settings),
           round: rounded,
+          focusTaskId: null,
         },
       },
     };
@@ -90,6 +101,7 @@ export function completePhase(data: AppData, now: number): CompleteResult | null
         remaining: settings.focus * 60,
         minutes: settings.focus,
         round: nextRound,
+        focusTaskId: null,
       },
     },
   };
@@ -111,6 +123,7 @@ export function skipPhase(data: AppData): AppData {
       remaining: phaseDuration(next, settings) * 60,
       minutes: phaseDuration(next, settings),
       round,
+      focusTaskId: null,
     },
   };
 }

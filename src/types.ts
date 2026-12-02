@@ -50,6 +50,12 @@ export interface TimerState {
   minutes: number;
   round: number;
   activeTaskId: string;
+  /**
+   * 本轮专注的归属任务，开始专注那一刻锁定。
+   * null 表示这一轮还没开始（尚未锁定）；空字符串表示锁定为「不关联任务」。
+   * 中途切换下拉只改 activeTaskId，不动这里，所以已经过去的分钟不会跟着换任务。
+   */
+  focusTaskId: string | null;
 }
 
 export interface Settings {
@@ -122,6 +128,7 @@ export function createDefaultData(): AppData {
       minutes: DEFAULT_SETTINGS.focus,
       round: 0,
       activeTaskId: '',
+      focusTaskId: null,
     },
     settings: { ...DEFAULT_SETTINGS },
   };

@@ -150,7 +150,14 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       ...prev,
       tasks: prev.tasks.filter((task) => task.id !== id),
       events: prev.events.map((event) => (event.taskId === id ? { ...event, taskId: '' } : event)),
-      timer: prev.timer.activeTaskId === id ? { ...prev.timer, activeTaskId: '' } : prev.timer,
+      timer:
+        prev.timer.activeTaskId === id || prev.timer.focusTaskId === id
+          ? {
+              ...prev.timer,
+              activeTaskId: prev.timer.activeTaskId === id ? '' : prev.timer.activeTaskId,
+              focusTaskId: prev.timer.focusTaskId === id ? null : prev.timer.focusTaskId,
+            }
+          : prev.timer,
     }));
   }, []);
 
