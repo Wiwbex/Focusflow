@@ -1,0 +1,469 @@
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { chromium } from 'playwright-core';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const edgePaths = [
+  'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
+  'C:/Program Files/Microsoft/Edge/Application/msedge.exe',
+  'C:/Program Files/Google/Chrome/Application/chrome.exe',
+];
+const executablePath = edgePaths.find((candidate) => existsSync(candidate));
+if (!executablePath) throw new Error('未找到本机 Edge 或 Chrome，无法运行端到端测试。');
+
+const port = 4173;
+const base = `http://127.0.0.1:${port}`;
+const shots = path.join(root, '.shots');
+const artifacts = path.join(root, 'test-results');
+mkdirSync(shots, { recursive: true });
+mkdirSync(artifacts, { recursive: true });
+
+const server = spawn(
+  process.execPath,
+  [path.join(root, 'node_modules/vite/bin/vite.js'), 'preview', '--host', '127.0.0.1', '--port', String(port)],
+  { cwd: root, stdio: ['ignore', 'pipe', 'pipe'] },
+);
+let serverLog = '';
+server.stdout.on('data', (chunk) => (serverLog += chunk.toString()));
+server.stderr.on('data', (chunk) => (serverLog += chunk.toString()));
+
+async function waitForServer() {
+  for (let i = 0; i < 80; i += 1) {
+    try {
+      const response = await fetch(base);
+      if (response.ok) return;
+    } catch {
+      /* server is still starting */
+    }
+    await sleep(150);
+  }
+  throw new Error(`预览服务器未能启动。\n${serverLog}`);
+}
+
+async function waitForCondition(check, message, timeout = 6000) {
+  const started = Date.now();
+  while (Date.now() - started < timeout) {
+    if (await check()) return;
+    await sleep(80);
+  }
+  throw new Error(`等待超时：${message}`);
+}
+
+async function newPage(browser, options = {}) {
+  const context = await browser.newContext({
+    viewport: options.viewport ?? { width: 1440, height: 900 },
+    colorScheme: options.colorScheme ?? 'light',
+    locale: 'zh-CN',
+    acceptDownloads: true,
+  });
+  const page = await context.newPage();
+  const consoleErrors = [];
+  const failedResponses = [];
+  page.on('console', (message) => {
+    if (message.type() === 'error') consoleErrors.push(message.text());
+  });
+  page.on('pageerror', (error) => consoleErrors.push(`pageerror: ${error.message}`));
+  page.on('response', (response) => {
+    if (response.status() >= 400) failedResponses.push(`${response.status()} ${response.url()}`);
+  });
+  await page.goto(base, { waitUntil: 'domcontentloaded' });
+  await page.locator('.shell').waitFor({ timeout: 12000 });
+  return { context, page, consoleErrors, failedResponses };
+}
+
+async function readData(page) {
+  return page.evaluate(
+    () =>
+      new Promise((resolve, reject) => {
+        const request = indexedDB.open('focusflow', 1);
+        request.onerror = () => reject(request.error);
+        request.onsuccess = () => {
+          const db = request.result;
+          const tx = db.transaction('app', 'readonly');
+          const get = tx.objectStore('app').get('data');
+          get.onerror = () => reject(get.error);
+          get.onsuccess = () => resolve(get.result ?? null);
+        };
+      }),
+  );
+}
+
+async function installClockControl(page) {
+  await page.evaluate(() => {
+    if (window.__focusflowAdvanceClock) return;
+    const realNow = Date.now.bind(Date);
+    let offset = 0;
+    window.__focusflowAdvanceClock = (milliseconds) => {
+      offset += milliseconds;
+    };
+    Date.now = () => realNow() + offset;
+  });
+}
+
+async function advanceClock(page, milliseconds) {
+  await installClockControl(page);
+  await page.evaluate((value) => window.__focusflowAdvanceClock(value), milliseconds);
+}
+
+async function waitForPhase(page, title) {
+  await waitForCondition(
+    async () => (await page.locator('.timer-head h2').textContent())?.includes(title),
+    `计时阶段变为「${title}」`,
+  );
+}
+
+async function sideNav(page, label) {
+  await page.locator('.nav').filter({ hasText: label }).click();
+}
+
+async function addTask(page, title, estimate = 2) {
+  await sideNav(page, '任务');
+  await page.getByRole('button', { name: /添加任务/ }).click();
+  await page.getByLabel('任务名称').fill(title);
+  await page.getByLabel('预计番茄').fill(String(estimate));
+  await page.getByRole('dialog').getByLabel('优先级').selectOption('high');
+  await page.getByRole('button', { name: '保存任务' }).click();
+  await page.locator('.task-row').filter({ hasText: title }).waitFor();
+}
+
+async function completeCurrentFocus(page, minutes = 25) {
+  await page.locator('.controls .btn.primary').click();
+  await waitForCondition(
+    async () => (await page.locator('.pill').textContent())?.includes('正在专注'),
+    '计时器进入运行状态',
+  );
+  await sleep(120);
+  await advanceClock(page, (minutes * 60 + 3) * 1000);
+}
+
+const results = [];
+async function test(name, fn) {
+  const started = Date.now();
+  try {
+    await fn();
+    results.push({ name, ok: true, ms: Date.now() - started });
+    console.log(`PASS  ${name} (${Date.now() - started}ms)`);
+  } catch (error) {
+    results.push({ name, ok: false, ms: Date.now() - started, error });
+    console.error(`FAIL  ${name}`);
+    console.error(error);
+  }
+}
+
+let browser;
+try {
+  await waitForServer();
+  browser = await chromium.launch({ executablePath, headless: true });
+
+  await test('首次加载无控制台错误，存储职责正确', async () => {
+    const { context, page, consoleErrors, failedResponses } = await newPage(browser);
+    try {
+      await sleep(650);
+      assert.equal(await page.locator('.loading-screen').count(), 0);
+      assert.equal(await page.locator('.shell').count(), 1);
+      assert.match(await page.locator('.digits b').textContent(), /25:00/);
+      const storage = await page.evaluate(() => ({
+        keys: Object.keys(localStorage),
+        hasDb: typeof indexedDB !== 'undefined',
+      }));
+      assert.ok(storage.hasDb);
+      assert.ok(storage.keys.includes('focusflow:settings:v2'), '应缓存轻量设置');
+      assert.ok(!storage.keys.includes('focusflow:data:v2'), '完整数据不应镜像到 localStorage');
+      assert.ok(await readData(page), 'IndexedDB 应保存核心数据');
+      assert.deepEqual(consoleErrors, []);
+      assert.deepEqual(failedResponses, []);
+      await page.screenshot({ path: path.join(shots, 'e2e-home-desktop-light.png'), fullPage: true });
+    } finally {
+      await context.close();
+    }
+  });
+
+  await test('开始、刷新恢复、暂停、继续、重置与跳过', async () => {
+    const { context, page } = await newPage(browser);
+    try {
+      await page.locator('.controls .btn.primary').click();
+      await waitForCondition(
+        async () => (await page.locator('.pill').textContent())?.includes('正在专注'),
+        '开始专注',
+      );
+      await sleep(1200);
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await page.locator('.shell').waitFor({ timeout: 12000 });
+      assert.match(await page.locator('.pill').textContent(), /正在专注/);
+      const runningText = (await page.locator('.digits b').textContent()) ?? '';
+      assert.notEqual(runningText.trim(), '25:00', '刷新后应继续按绝对时间倒计时');
+
+      await page.locator('.controls .btn.primary').click();
+      assert.match(await page.locator('.pill').textContent(), /已暂停/);
+      await page.locator('.controls .btn.primary').click();
+      assert.match(await page.locator('.pill').textContent(), /正在专注/);
+
+      await page.getByRole('button', { name: '重置当前阶段' }).click();
+      assert.match(await page.locator('.pill').textContent(), /准备开始/);
+      assert.match(await page.locator('.digits b').textContent(), /25:00/);
+
+      await page.getByRole('button', { name: /跳过/ }).click();
+      await waitForPhase(page, '短暂休息');
+      assert.match(await page.locator('.digits b').textContent(), /05:00/);
+    } finally {
+      await context.close();
+    }
+  });
+
+  await test('自然完成计时、记录专注并四轮后进入长休息', async () => {
+    const { context, page } = await newPage(browser);
+    try {
+      for (let round = 1; round <= 4; round += 1) {
+        if (round > 1) {
+          await page.getByRole('button', { name: /跳过/ }).click();
+          await waitForPhase(page, '专注时刻');
+        }
+        await completeCurrentFocus(page);
+        await waitForPhase(page, round === 4 ? '好好放松' : '短暂休息');
+        if (round < 4) {
+          assert.match(await page.locator('.rounds span').textContent(), new RegExp(`已完成 ${round}/4`));
+        }
+      }
+      await sleep(450);
+      const data = await readData(page);
+      assert.equal(data.sessions.length, 4);
+      assert.equal(data.timer.phase, 'long');
+      assert.equal(data.timer.round, 4);
+      assert.equal(data.sessions.reduce((sum, item) => sum + item.minutes, 0), 100);
+
+      await page.locator('.controls .btn.primary').click();
+      await sleep(100);
+      await advanceClock(page, (15 * 60 + 3) * 1000);
+      await waitForPhase(page, '专注时刻');
+      await sleep(450);
+      const afterLong = await readData(page);
+      assert.equal(afterLong.timer.round, 0);
+    } finally {
+      await context.close();
+    }
+  });
+
+  await test('任务新增、编辑、关联番茄、完成与确认删除', async () => {
+    const { context, page } = await newPage(browser);
+    try {
+      await addTask(page, '线性代数复习', 2);
+      await page.getByRole('button', { name: '编辑任务' }).click();
+      await page.getByLabel('任务名称').fill('线性代数复习（修订）');
+      await page.getByRole('button', { name: '保存任务' }).click();
+      await page.locator('.task-row').filter({ hasText: '线性代数复习（修订）' }).waitFor();
+      await page.screenshot({ path: path.join(shots, 'e2e-tasks.png'), fullPage: true });
+
+      await page.getByRole('button', { name: '设为当前专注任务' }).click();
+      await page.locator('.welcome').waitFor();
+      await completeCurrentFocus(page);
+      await waitForPhase(page, '短暂休息');
+      await sleep(450);
+      const data = await readData(page);
+      const task = data.tasks.find((item) => item.title === '线性代数复习（修订）');
+      assert.ok(task);
+      assert.equal(task.completed, 1);
+      assert.equal(task.minutes, 25);
+      assert.equal(data.sessions[0].taskId, task.id);
+
+      await sideNav(page, '任务');
+      const row = page.locator('.task-row').filter({ hasText: '线性代数复习（修订）' });
+      assert.match(await row.locator('.task-pom span').textContent(), /1\/2/);
+      await row.getByRole('button', { name: /完成 线性代数复习/ }).click();
+      assert.ok((await row.getAttribute('class'))?.includes('done'));
+
+      await row.getByRole('button', { name: '删除任务' }).click();
+      const confirmDialog = page.getByRole('dialog', { name: '删除任务' });
+      await confirmDialog.getByRole('button', { name: '删除任务' }).click();
+      await waitForCondition(async () => (await page.locator('.task-row').count()) === 0, '任务被删除');
+    } finally {
+      await context.close();
+    }
+  });
+
+  await test('日历月/周/日视图与日程完整 CRUD', async () => {
+    const { context, page } = await newPage(browser);
+    try {
+      await sideNav(page, '日历');
+      await page.getByRole('button', { name: /新建日程/ }).click();
+      await page.getByLabel('日程名称').fill('高等数学复习');
+      await page.getByLabel('备注').fill('第三章与习题');
+      await page.getByRole('button', { name: '保存日程' }).click();
+      await page.locator('.event-chip').filter({ hasText: '高等数学复习' }).waitFor();
+
+      await page.getByRole('button', { name: '周视图' }).click();
+      await page.locator('.week-event').filter({ hasText: '高等数学复习' }).waitFor();
+      await page.getByRole('button', { name: '日视图' }).click();
+      await page.locator('.day-event').filter({ hasText: '高等数学复习' }).waitFor();
+
+      await page.locator('.day-main').filter({ hasText: '高等数学复习' }).click();
+      await page.getByLabel('日程名称').fill('高等数学复习（完成）');
+      await page.getByRole('button', { name: '保存日程' }).click();
+      await page.locator('.day-event').filter({ hasText: '高等数学复习（完成）' }).waitFor();
+
+      await page.locator('.day-view').getByRole('button', { name: '标记为已完成' }).click();
+      assert.ok((await page.locator('.day-event').getAttribute('class'))?.includes('done'));
+
+      await page.locator('.day-main').filter({ hasText: '高等数学复习（完成）' }).click();
+      await page.getByRole('button', { name: '删除日程' }).click();
+      await page
+        .getByRole('dialog', { name: '删除日程' })
+        .getByRole('button', { name: '删除日程' })
+        .click();
+      await page.locator('.day-view .empty').waitFor();
+      assert.equal(await page.locator('.day-event').count(), 0);
+    } finally {
+      await context.close();
+    }
+  });
+
+  await test('JSON 备份恢复、CSV 导出、ICS 导出与重复导入拦截', async () => {
+    const { context, page } = await newPage(browser);
+    try {
+      await addTask(page, '备份测试任务', 1);
+      await page.getByRole('button', { name: '设为当前专注任务' }).click();
+      await completeCurrentFocus(page);
+      await waitForPhase(page, '短暂休息');
+      await sleep(400);
+
+      await sideNav(page, '日历');
+      await page.getByRole('button', { name: /新建日程/ }).click();
+      await page.getByLabel('日程名称').fill('备份测试日程');
+      await page.getByRole('button', { name: '保存日程' }).click();
+      await page.screenshot({ path: path.join(shots, 'e2e-calendar.png'), fullPage: true });
+
+      await sideNav(page, '统计');
+      await page.screenshot({ path: path.join(shots, 'e2e-stats.png'), fullPage: true });
+      const csvDownloadPromise = page.waitForEvent('download');
+      await page.getByRole('button', { name: /导出 CSV/ }).click();
+      const csvDownload = await csvDownloadPromise;
+      const csvPath = path.join(artifacts, 'statistics.csv');
+      await csvDownload.saveAs(csvPath);
+      const csv = readFileSync(csvPath, 'utf8');
+      assert.ok(csv.startsWith('\uFEFF日期,任务,专注分钟,完成时间'));
+
+      await sideNav(page, '设置');
+      await page.screenshot({ path: path.join(shots, 'e2e-settings.png'), fullPage: true });
+      const jsonDownloadPromise = page.waitForEvent('download');
+      await page.getByRole('button', { name: /导出 JSON 备份/ }).click();
+      const jsonDownload = await jsonDownloadPromise;
+      const jsonPath = path.join(artifacts, 'backup.json');
+      await jsonDownload.saveAs(jsonPath);
+      const backup = JSON.parse(readFileSync(jsonPath, 'utf8'));
+      assert.equal(backup.tasks.length, 1);
+      assert.equal(backup.events.length, 1);
+      assert.equal(backup.sessions.length, 1);
+
+      await addTask(page, '恢复时应被移除', 1);
+      await sideNav(page, '设置');
+      await page.locator('input[type="file"][accept*=".json"]').setInputFiles(jsonPath);
+      await page
+        .getByRole('dialog', { name: '恢复备份' })
+        .getByRole('button', { name: '恢复备份' })
+        .click();
+      await sideNav(page, '任务');
+      await page.locator('.task-row').filter({ hasText: '备份测试任务' }).waitFor();
+      assert.equal(await page.locator('.task-row').filter({ hasText: '恢复时应被移除' }).count(), 0);
+
+      await sideNav(page, '日历');
+      const icsDownloadPromise = page.waitForEvent('download');
+      await page.getByRole('button', { name: /导出 ICS/ }).click();
+      const icsDownload = await icsDownloadPromise;
+      const icsPath = path.join(artifacts, 'calendar.ics');
+      await icsDownload.saveAs(icsPath);
+      const ics = readFileSync(icsPath, 'utf8');
+      assert.match(ics, /BEGIN:VCALENDAR/);
+      assert.match(ics, /SUMMARY:备份测试日程/);
+
+      await page.locator('input[type="file"][accept*=".ics"]').setInputFiles(icsPath);
+      await page.getByText(/已跳过 1 条重复或不支持的日程/).waitFor({ timeout: 4000 });
+    } finally {
+      await context.close();
+    }
+  });
+
+  await test('主题持久化、专注模式与移动端布局', async () => {
+    const { context, page } = await newPage(browser);
+    try {
+      await page.getByRole('button', { name: '切换到深色主题' }).click();
+      await waitForCondition(
+        async () => (await page.locator('html').getAttribute('data-theme')) === 'dark',
+        '切换深色主题',
+      );
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await page.locator('.shell').waitFor({ timeout: 12000 });
+      assert.equal(await page.locator('html').getAttribute('data-theme'), 'dark');
+      await page.screenshot({ path: path.join(shots, 'e2e-home-desktop-dark.png'), fullPage: true });
+
+      await page.getByRole('button', { name: /专注模式/ }).click();
+      await page.locator('.shell.focus-mode').waitFor();
+      assert.equal(await page.locator('.sidebar').count(), 0);
+      await page.screenshot({ path: path.join(shots, 'e2e-focus-mode.png') });
+      await page.getByRole('button', { name: '退出专注模式' }).click();
+      await page.locator('.shell.focus-mode').waitFor({ state: 'detached' });
+
+      await page.setViewportSize({ width: 390, height: 844 });
+      await sleep(250);
+      await sideNav(page, '首页');
+      await page.screenshot({ path: path.join(shots, 'e2e-home-mobile.png'), fullPage: true });
+      assert.equal(await page.locator('nav .nav').count(), 5);
+
+      await sideNav(page, '设置');
+      await page.getByRole('switch', { name: '桌面通知' }).click();
+      await waitForCondition(
+        async () => (await page.locator('.toast').count()) > 0,
+        '通知权限结果提示',
+        5000,
+      );
+      await page.screenshot({ path: path.join(shots, 'e2e-settings-mobile-dark.png'), fullPage: true });
+      const permission = await page.evaluate(() =>
+        'Notification' in window ? Notification.permission : 'unsupported',
+      );
+      await sleep(350);
+      const settingsData = await readData(page);
+      if (permission === 'granted') {
+        assert.equal(settingsData.settings.notifications, true);
+      } else {
+        assert.equal(settingsData.settings.notifications, false);
+      }
+    } finally {
+      await context.close();
+    }
+  });
+
+  await test('生产构建首次访问后可断网重载', async () => {
+    const { context, page } = await newPage(browser);
+    try {
+      await page.evaluate(async () => {
+        await navigator.serviceWorker.ready;
+      });
+      await waitForCondition(
+        async () => (await page.evaluate(() => Boolean(navigator.serviceWorker.controller))),
+        '服务工作线程接管页面',
+        8000,
+      );
+      await context.setOffline(true);
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await page.locator('.shell').waitFor({ timeout: 12000 });
+      assert.match(await page.title(), /FocusFlow/);
+      assert.equal(await page.locator('.loading-screen').count(), 0);
+    } finally {
+      await context.close();
+    }
+  });
+
+  const failed = results.filter((item) => !item.ok);
+  console.log(`\n${results.length - failed.length}/${results.length} 项端到端测试通过。`);
+  if (failed.length) process.exitCode = 1;
+} finally {
+  if (browser) await browser.close();
+  server.kill();
+  await sleep(150);
+}
+
+
+
+
