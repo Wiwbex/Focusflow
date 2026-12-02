@@ -75,6 +75,10 @@ export function TasksPage({ goHome }: { goHome: () => void }) {
   };
 
   const focusTask = (task: Task) => {
+    if (task.done) {
+      toast('任务已完成，取消勾选后才能继续专注。');
+      return;
+    }
     setTimer({ activeTaskId: task.id });
     toast(`已将「${task.title}」设为当前专注任务。`);
     goHome();
@@ -158,8 +162,9 @@ export function TasksPage({ goHome }: { goHome: () => void }) {
                 </div>
                 <button
                   className="icon-btn start-task"
-                  title="设为当前专注任务"
+                  title={task.done ? '任务已完成，取消勾选后可继续专注' : '设为当前专注任务'}
                   aria-label="设为当前专注任务"
+                  disabled={task.done}
                   onClick={() => focusTask(task)}
                 >
                   ▶

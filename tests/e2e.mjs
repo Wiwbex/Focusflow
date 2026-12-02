@@ -293,9 +293,17 @@ try {
         async () => (await page.getByLabel('将番茄关联到任务').inputValue()) === '',
         '任务完成后解除与计时器的关联',
       );
+      const options = await page.getByLabel('将番茄关联到任务').locator('option').allInnerTexts();
+      assert.ok(!options.includes('线性代数复习（修订）'), '已完成任务不应出现在关联下拉中');
 
       await sideNav(page, '任务');
       assert.ok((await row.getAttribute('class'))?.includes('done'));
+      assert.equal(await row.getByRole('button', { name: '设为当前专注任务' }).isDisabled(), true);
+
+      // 取消完成后应重新允许关联计时
+      await row.getByRole('button', { name: /标记 线性代数复习/ }).click();
+      await sleep(250);
+      assert.equal(await row.getByRole('button', { name: '设为当前专注任务' }).isDisabled(), false);
 
       await row.getByRole('button', { name: '删除任务' }).click();
       const confirmDialog = page.getByRole('dialog', { name: '删除任务' });

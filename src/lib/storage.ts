@@ -387,12 +387,17 @@ export function normalizeData(value: unknown): AppData | null {
     ? raw.sessions.map(normalizeSession).filter((s): s is FocusSession => s !== null)
     : [];
   const base = createDefaultData();
+  const timer = normalizeTimer(raw.timer, settings);
+  // 旧数据或备份里可能残留「已完成 / 已删除任务」作为当前专注对象，载入时清理。
+  if (timer.activeTaskId && !tasks.some((task) => task.id === timer.activeTaskId && !task.done)) {
+    timer.activeTaskId = '';
+  }
   return {
     version: 2,
     tasks,
     events,
     sessions,
-    timer: normalizeTimer(raw.timer, settings),
+    timer,
     settings: settings ?? base.settings,
   };
 }

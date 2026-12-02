@@ -90,7 +90,14 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const setTimer = useCallback((patch: Partial<TimerState>) => {
-    setData((prev) => ({ ...prev, timer: { ...prev.timer, ...patch } }));
+    setData((prev) => {
+      // 已完成或已删除的任务不允许成为当前专注对象，任何入口都从这里兜底。
+      if (patch.activeTaskId) {
+        const target = prev.tasks.find((task) => task.id === patch.activeTaskId);
+        if (!target || target.done) return prev;
+      }
+      return { ...prev, timer: { ...prev.timer, ...patch } };
+    });
   }, []);
 
   const upsertTask = useCallback((id: string | null, draft: TaskDraft) => {
