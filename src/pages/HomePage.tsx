@@ -1,0 +1,241 @@
+import { useApp } from '../store/AppStore';
+import { useTimer } from '../hooks/TimerProvider';
+import { useUI } from '../components/UIProvider';
+import { Metric, PriorityBadge, Progress } from '../components/ui';
+import { minutesText, todayKey } from '../lib/date';
+import type { Priority } from '../types';
+
+const PHASE_TITLE = { focus: '专注时刻', short: '短暂休息', long: '好好放松' } as const;
+const PHASE_DESC = {
+  focus: '专注当下，把一件事做好。',
+  short: '离开屏幕，给自己一点空间。',
+  long: '做得很好，彻底放松一会儿。',
+} as const;
+
+const ORDER: Record<Priority, number> = { high: 0, medium: 1, low: 2 };
+
+export function HomePage({
+  onEnterFocus,
+  goTasks,
+}: {
+  onEnterFocus: () => void;
+  goTasks: () => void;
+}) {
+  const { data, setTimer, toggleTaskDone } = useApp();
+  const { left, running, toggle, reset, skip } = useTimer();
+  const { toast } = useUI();
+  const { timer, settings, tasks, sessions } = data;
+
+  const today = todayKey();
+  const todaySessions = sessions.filter((session) => session.date === today);
+  const minutesToday = todaySessions.reduce((total, session) => total + session.minutes, 0);
+  const totalSeconds = Math.max(1, timer.minutes * 60);
+  const ratio = Math.min(1, Math.max(0, left / Math.max(1, totalSeconds)));
+  const circumference = 2 * Math.PI * 105;
+
+  const focusTasks = tasks
+    .filter((task) => !task.done)
+    .sort((a, b) => ORDER[a.priority] - ORDER[b.priority] || (a.due || '9999').localeCompare(b.due || '9999'))
+    .slice(0, 4);
+  const activeTask = tasks.find((task) => task.id === timer.activeTaskId);
+
+  const paused = !running && left < totalSeconds;
+  const status = running ? (timer.phase === 'focus' ? '正在专注' : '正在休息') : paused ? '已暂停' : '准备开始';
+  const primaryLabel = running
+    ? 'Ⅱ　暂停'
+    : paused
+      ? '▶　继续'
+      : timer.phase === 'focus'
+        ? '▶　开始专注'
+        : '▶　开始休息';
+  const roundText =
+    timer.phase === 'focus'
+      ? `第 ${Math.min(timer.round + 1, settings.longBreakEvery)} 个番茄`
+      : `本轮已完成 ${timer.round}/${settings.longBreakEvery} 个番茄`;
+
+  return (
+    <div className="content home">
+      <div className="welcome">
+        <div>
+          <span className="eyebrow">
+            {new Date().toLocaleDateString('zh-CN', { month: 'long', day: 'numeric', weekday: 'long' })}　✦
+          </span>
+          <h1>
+            把注意力，留给<span>此刻。</span>
+          </h1>
+          <p>稳稳开始，比匆忙抵达更重要。</p>
+        </div>
+        <button className="btn soft" onClick={onEnterFocus}>
+          ⛶　专注模式
+        </button>
+      </div>
+
+      <div className="home-grid">
+        <section className="timer-card" aria-live="polite">
+          <div className="timer-head">
+            <div>
+              <span className="pill">
+                <i className={running ? 'blink' : ''} />
+                {status}
+              </span>
+              <h2>{PHASE_TITLE[timer.phase]}</h2>
+              <p>{PHASE_DESC[timer.phase]}</p>
+            </div>
+            <button className="icon-btn" title="重置当前阶段" aria-label="重置当前阶段" onClick={reset}>
+              ↻
+            </button>
+          </div>
+
+          <div className="ring-wrap">
+            <svg viewBox="0 0 240 240" role="img" aria-label={`剩余 ${left} 秒`}>
+              <circle className="track" cx="120" cy="120" r="105" />
+              <circle
+                className="arc"
+                cx="120"
+                cy="120"
+                r="105"
+                style={{ strokeDashoffset: circumference * (1 - ratio) }}
+              />
+            </svg>
+            <div className="digits">
+              <b>
+                {String(Math.floor(left / 60)).padStart(2, '0')}
+                <i>:</i>
+                {String(left % 60).padStart(2, '0')}
+              </b>
+              <small>{timer.phase === 'focus' ? '专注时间' : '休息时间'}</small>
+            </div>
+          </div>
+
+          <div className="rounds">
+            {Array.from({ length: settings.longBreakEvery }, (_, index) => (
+              <i key={index} className={index < timer.round ? 'filled' : ''}>
+                {index < timer.round ? '✓' : '·'}
+              </i>
+            ))}
+            <span>{roundText}</span>
+          </div>
+
+          <div className="controls">
+            <button className="btn primary" onClick={toggle}>
+              {primaryLabel}
+            </button>
+            <button className="btn ghost" onClick={skip}>
+              跳过 →
+            </button>
+          </div>
+          <p className="key-hint">空格键 开始 / 暂停</p>
+
+          <div className="associate">
+            ◉
+            <select
+              value={timer.activeTaskId}
+              aria-label="将番茄关联到任务"
+              onChange={(event) => {
+                setTimer({ activeTaskId: event.target.value });
+                const task = tasks.find((item) => item.id === event.target.value);
+                if (task) toast(`当前番茄已关联「${task.title}」`);
+              }}
+            >
+              <option value="">将番茄关联到任务</option>
+              {tasks
+                .filter((task) => !task.done)
+                .map((task) => (
+                  <option key={task.id} value={task.id}>
+                    {task.title}
+                  </option>
+                ))}
+            </select>
+            {activeTask && (
+              <small className="associate-meta">
+                {activeTask.completed}/{activeTask.estimate} 个
+              </small>
+            )}
+          </div>
+        </section>
+
+        <div className="right-stack">
+          <section className="card">
+            <div className="card-title">
+              <div>
+                <small className="eyebrow">TODAY AT A GLANCE</small>
+                <h3>今日概览</h3>
+              </div>
+            </div>
+            <div className="metrics">
+              <Metric
+                icon="◷"
+                tint="peach"
+                value={minutesText(minutesToday)}
+                label="专注时长"
+              />
+              <Metric icon="✳" tint="lav" value={`${todaySessions.length} 个`} label="完成番茄" />
+              <Metric
+                icon="✓"
+                tint="mint"
+                value={`${tasks.filter((task) => task.done).length} 个`}
+                label="完成任务"
+              />
+            </div>
+            <div className="goal">
+              <span>每日专注目标</span>
+              <b>
+                {todaySessions.length}/{settings.dailyGoal} 个番茄
+              </b>
+            </div>
+            <Progress value={(todaySessions.length / Math.max(1, settings.dailyGoal)) * 100} />
+          </section>
+
+          <section className="card task-preview">
+            <div className="card-title">
+              <div>
+                <small className="eyebrow">YOUR FOCUS LIST</small>
+                <h3>接下来要做</h3>
+              </div>
+              <button className="text-btn" onClick={goTasks}>
+                全部任务 ↗
+              </button>
+            </div>
+            {focusTasks.map((task) => (
+              <div className="preview-row" key={task.id}>
+                <button
+                  className="empty-check"
+                  aria-label={`完成 ${task.title}`}
+                  onClick={() => toggleTaskDone(task.id)}
+                />
+                <button
+                  className="preview-title"
+                  title="设为当前专注任务"
+                  onClick={() => {
+                    setTimer({ activeTaskId: task.id });
+                    toast(`当前番茄已关联「${task.title}」`);
+                  }}
+                >
+                  {task.title}
+                </button>
+                <PriorityBadge value={task.priority} />
+                <span>
+                  ◉ {task.completed}/{task.estimate}
+                </span>
+              </div>
+            ))}
+            {focusTasks.length === 0 && (
+              <p className="empty-mini">
+                今天还没有安排任务
+                <br />
+                <button className="text-btn" onClick={goTasks}>
+                  添加第一个任务 ＋
+                </button>
+              </p>
+            )}
+          </section>
+        </div>
+      </div>
+
+      <div className="footnote">
+        ✦　专注的每一分钟，都在为更好的自己积累力量。
+        <span>本地保存 · 无需账号 · 完全私密</span>
+      </div>
+    </div>
+  );
+}

@@ -1,65 +1,109 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
+import { AppStoreProvider, useApp } from './store/AppStore';
+import { UIProvider } from './components/UIProvider';
+import { TimerProvider } from './hooks/TimerProvider';
+import { useTheme } from './hooks/useTheme';
+import { Sidebar } from './components/Sidebar';
+import { Topbar } from './components/Topbar';
+import { HomePage } from './pages/HomePage';
+import { TasksPage } from './pages/TasksPage';
+import { CalendarPage } from './pages/CalendarPage';
+import { StatsPage } from './pages/StatsPage';
+import { SettingsPage } from './pages/SettingsPage';
+import type { PageId } from './types';
+import { todayKey } from './lib/date';
 
-type Task={id:string;title:string;priority:'高'|'中'|'低';estimate:number;due:string;done:boolean;completed:number;minutes:number};
-type EventItem={id:string;title:string;date:string;start:string;end:string;taskId:string;done:boolean};
-type Session={id:string;taskId:string;date:string;minutes:number};
-type Timer={phase:'focus'|'short'|'long';running:boolean;endAt:number|null;remaining:number;round:number};
-type Settings={focus:number;short:number;long:number;sound:boolean;notifications:boolean;theme:'light'|'dark'};
-type Data={tasks:Task[];events:EventItem[];sessions:Session[];timer:Timer;settings:Settings};
-const DEF:Data={tasks:[],events:[],sessions:[],timer:{phase:'focus',running:false,endAt:null,remaining:1500,round:0},settings:{focus:25,short:5,long:15,sound:true,notifications:false,theme:'light'}};
-const DB='focusflow-db',STORE='app',uid=()=>Math.random().toString(36).slice(2,9)+Date.now().toString(36),today=()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`};
-function load():Promise<Data>{return new Promise(ok=>{const fallback=()=>{try{return{...DEF,...JSON.parse(localStorage.getItem('focusflow')||'{}')}}catch{return DEF}};if(!window.indexedDB){ok(fallback());return}const q=indexedDB.open(DB,1);q.onupgradeneeded=()=>q.result.createObjectStore(STORE);q.onerror=()=>ok(fallback());q.onsuccess=()=>{const r=q.result.transaction(STORE).objectStore(STORE).get('data');r.onsuccess=()=>ok(r.result||fallback());r.onerror=()=>ok(fallback())}})}
-function persist(d:Data){localStorage.setItem('focusflow',JSON.stringify(d));if(!window.indexedDB)return;const q=indexedDB.open(DB,1);q.onsuccess=()=>q.result.transaction(STORE,'readwrite').objectStore(STORE).put(d,'data')}
-const ico:Record<string,string>={home:'⌂',tasks:'☷',calendar:'▦',stats:'▥',settings:'⚙'};
-export default function App(){
- const [data,S]=useState<Data>(DEF),[ready,R]=useState(false),[page,P]=useState('home'),[taskModal,TM]=useState<Task|null>(null),[eventModal,EM]=useState<EventItem|null>(null),[active,A]=useState(''),[month,M]=useState(new Date()),[view,V]=useState('月'),[full,F]=useState(false),[toast,T]=useState('');
- const [now,N]=useState(Date.now());
- useEffect(()=>{load().then(d=>{S(d);R(true)})},[]);useEffect(()=>{if(ready)persist(data)},[data,ready]);useEffect(()=>{document.documentElement.dataset.theme=data.settings.theme},[data.settings.theme]);useEffect(()=>{const i=setInterval(()=>N(Date.now()),250);return()=>clearInterval(i)},[]);
- const flash=(s:string)=>{T(s);setTimeout(()=>T(''),2400)};
- const duration=useCallback((p:Timer['phase'],d:Data)=>((p==='focus'?d.settings.focus:p==='short'?d.settings.short:d.settings.long)*60),[]);
- const changeDuration=(key:'focus'|'short'|'long',value:number)=>S(d=>({...d,settings:{...d.settings,[key]:value},timer:d.timer.phase===key&&!d.timer.running?{...d.timer,remaining:value*60}:d.timer}));
- const finish=useCallback(()=>{S(d=>{if(!d.timer.running)return d;const focus=d.timer.phase==='focus',round=d.timer.round+(focus?1:0),phase=focus?(round%4===0?'long':'short'):'focus',task=d.tasks.find(x=>x.id===active),tasks=focus&&task?d.tasks.map(x=>x.id===task.id?{...x,completed:x.completed+1,minutes:x.minutes+d.settings.focus}:x):d.tasks,sessions=focus?[...d.sessions,{id:uid(),taskId:active,date:today(),minutes:d.settings.focus}]:d.sessions;return{...d,tasks,sessions,timer:{phase,running:false,endAt:null,remaining:duration(phase,d),round}}});if(data.settings.sound){try{const c=new AudioContext(),o=c.createOscillator(),g=c.createGain();o.connect(g);g.connect(c.destination);o.frequency.value=740;g.gain.value=.1;o.start();o.stop(c.currentTime+.7)}catch{}}if(data.settings.notifications&&'Notification'in window&&Notification.permission==='granted')new Notification('FocusFlow',{body:'阶段结束，休息一下吧。'});flash('阶段完成，做得很好！')},[active,data.settings,duration]);
- const {timer,settings}=data;const left=timer.running&&timer.endAt?Math.max(0,Math.ceil((timer.endAt-now)/1000)):timer.remaining;
- useEffect(()=>{if(timer.running&&timer.endAt&&now>=timer.endAt)finish();else if(timer.running&&timer.endAt){const rem=Math.max(0,Math.ceil((timer.endAt-now)/1000));if(rem!==timer.remaining)S(d=>({...d,timer:{...d.timer,remaining:rem}}))}},[now,timer.running,timer.endAt,finish]);
- const reset=()=>S(d=>({...d,timer:{...d.timer,running:false,endAt:null,remaining:duration(d.timer.phase,d)}}));
- const skip=()=>S(d=>{const phase=d.timer.phase==='focus'?'short':'focus';return{...d,timer:{...d.timer,phase,running:false,endAt:null,remaining:duration(phase,d)}}});
- const completedToday=data.sessions.filter(s=>s.date===today()),minutesToday=completedToday.reduce((n,s)=>n+s.minutes,0);
- const download=(name:string,text:string,type:string)=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),500)};
- const backup=()=>download('focusflow-backup.json',JSON.stringify(data,null,2),'application/json');
- const restore=(f:File)=>{const r=new FileReader();r.onload=()=>{try{const x=JSON.parse(String(r.result));if(!Array.isArray(x.tasks)||!x.timer||!x.settings)throw 0;if(confirm('恢复备份会替换当前数据，确定继续？')){S({...DEF,...x});flash('备份已恢复')}}catch{flash('备份文件无效')}};r.readAsText(f)};
- const icsOut=()=>{const lines=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//FocusFlow//Local Calendar//ZH'];for(const e of data.events){const dt=(d:string,t:string)=>d.replace(/-/g,'')+'T'+t.replace(':','')+'00';lines.push('BEGIN:VEVENT',`UID:${e.id}@focusflow.local`,`DTSTAMP:${new Date().toISOString().replace(/[-:]/g,'').split('.')[0]}Z`,`DTSTART:${dt(e.date,e.start)}`,`DTEND:${dt(e.date,e.end)}`,`SUMMARY:${e.title.replace(/[,;]/g,'\\$&')}`,'END:VEVENT')}lines.push('END:VCALENDAR');download('focusflow-calendar.ics',lines.join('\r\n'),'text/calendar;charset=utf-8')};
- const icsIn=(f:File)=>{const r=new FileReader();r.onload=()=>{const chunks=String(r.result).replace(/\r?\n[ \t]/g,'').split('BEGIN:VEVENT').slice(1),items:EventItem[]=[];for(const c of chunks){const get=(k:string)=>c.match(new RegExp(`^${k}[^:]*:(.*)$`,'mi'))?.[1]||'',a=get('DTSTART').replace(/[^0-9T]/g,''),b=get('DTEND').replace(/[^0-9T]/g,'');if(a.length>=13&&b.length>=13)items.push({id:uid(),title:get('SUMMARY').replace(/\\,/g,','),date:`${a.slice(0,4)}-${a.slice(4,6)}-${a.slice(6,8)}`,start:`${a.slice(9,11)}:${a.slice(11,13)}`,end:`${b.slice(9,11)}:${b.slice(11,13)}`,taskId:'',done:false})}S(d=>({...d,events:[...d.events,...items]}));flash(`导入 ${items.length} 条日程`)};r.readAsText(f)};
- const file=(accept:string,cb:(f:File)=>void)=><input className="file" type="file" accept={accept} onChange={e=>e.target.files?.[0]&&cb(e.target.files[0])}/>;
- const fmtDate=(d:string)=>new Date(`${d}T12:00:00`).toLocaleDateString('zh-CN',{month:'long',day:'numeric',weekday:'long'});
- const todayText=new Date().toLocaleDateString('zh-CN',{month:'long',day:'numeric',weekday:'long'});
- const days=Array.from({length:7},(_,i)=>{const d=new Date();d.setDate(d.getDate()-((d.getDay()+6)%7)+i);return localDate(d)});
- const exportCSV=()=>download('focusflow-statistics.csv','日期,任务,专注分钟\n'+data.sessions.map(s=>`${s.date},${data.tasks.find(t=>t.id===s.taskId)?.title||'未关联任务'},${s.minutes}`).join('\n'),'text/csv;charset=utf-8');
- const saveTask=(t:Task)=>{S(d=>({...d,tasks:taskModal?.id?d.tasks.map(x=>x.id===t.id?t:x):[...d.tasks,t]}));TM(null);flash('任务已保存')};
- const removeTask=(t:Task)=>{if(confirm(`确定删除「${t.title}」？`))S(d=>({...d,tasks:d.tasks.filter(x=>x.id!==t.id),events:d.events.map(e=>e.taskId===t.id?{...e,taskId:''}:e)}))};
- const saveEvent=(e:EventItem)=>{S(d=>({...d,events:eventModal?.id?d.events.map(x=>x.id===e.id?e:x):[...d.events,e]}));EM(null);flash('日程已保存')};
- if(!ready)return <div className="loading-screen"><span className="brandmark">✦</span><b>FocusFlow</b><small>正在读取此设备上的数据…</small></div>;
- return <div className={`shell ${full?'focus-mode':''}`}>
- {!full&&<aside className="sidebar"><div className="brand"><span className="brandmark">✦</span><div><b>FocusFlow</b><small>专注当下，稳步前进</small></div></div><div className="nav-caption">工作空间</div><nav>{[['home','首页'],['tasks','任务'],['calendar','日历'],['stats','统计'],['settings','设置']].map(([id,name])=><button key={id} className={`nav ${page===id?'selected':''}`} onClick={()=>P(id)}><span>{ico[id]}</span>{name}{id==='tasks'&&data.tasks.some(t=>!t.done)&&<i>{data.tasks.filter(t=>!t.done).length}</i>}</button>)}</nav><div className="sidebar-bottom"><div className="side-note"><span>✧</span><p>每一份专注<br/>都会有回响</p><small>{completedToday.length} 个番茄 · 今日</small></div><button className="profile" onClick={()=>P('settings')}><span>F</span><div><b>我的空间</b><small>仅保存于此设备</small></div></button></div></aside>}
- <main className="main"><header className="topbar"><div>{full?<><i className="live"/> 专注模式</>:<>FocusFlow <em>/</em> <b>{({home:'首页',tasks:'任务',calendar:'日历',stats:'统计',settings:'设置'} as Record<string,string>)[page]}</b></>}</div><section>{!full&&<span className="date-chip">◷　{todayText}</span>}<button className="icon-btn" title="切换主题" onClick={()=>S(d=>({...d,settings:{...d.settings,theme:d.settings.theme==='light'?'dark':'light'}}))}>{settings.theme==='light'?'☾':'☼'}</button>{full&&<button className="btn soft" onClick={()=>F(false)}>退出专注模式</button>}</section></header>
- {page==='home'&&<div className="content home"><div className="welcome"><div><span className="eyebrow">{todayText}　✦</span><h1>把注意力，留给<span>此刻。</span></h1><p>稳稳开始，比匆忙抵达更重要。</p></div><button className="btn soft" onClick={()=>F(true)}>⛶　专注模式</button></div><div className="home-grid"><section className="timer-card"><div className="timer-head"><div><span className="pill"><i className={timer.running?'blink':''}/>{timer.running?'正在专注':'准备开始'}</span><h2>{timer.phase==='focus'?'专注时刻':timer.phase==='short'?'短暂休息':'好好放松'}</h2><p>{timer.phase==='focus'?'专注当下，把一件事做好。':'离开屏幕，给自己一点空间。'}</p></div><button className="icon-btn" title="重置" onClick={reset}>↻</button></div><div className="ring-wrap"><svg viewBox="0 0 240 240"><circle className="track" cx="120" cy="120" r="105"/><circle className="arc" cx="120" cy="120" r="105" style={{strokeDashoffset:2*Math.PI*105*(1-left/duration(timer.phase,data))}}/></svg><div className="digits"><b>{String(Math.floor(left/60)).padStart(2,'0')}<i>:</i>{String(left%60).padStart(2,'0')}</b><small>{timer.phase==='focus'?'专注时间':'休息时间'}</small></div></div><div className="rounds">{Array.from({length:4},(_,i)=><i key={i} className={i<timer.round%4?'filled':''}>{i<timer.round%4?'✓':'·'}</i>)}<span>第 {timer.round+1} 个番茄</span></div><div className="controls"><button className="btn primary" onClick={()=>timer.running?S(d=>({...d,timer:{...d.timer,running:false,endAt:null,remaining:d.timer.endAt?Math.max(0,Math.ceil((d.timer.endAt-Date.now())/1000)):d.timer.remaining}})):S(d=>({...d,timer:{...d.timer,running:true,endAt:Date.now()+d.timer.remaining*1000}}))}>{timer.running?'Ⅱ　暂停':timer.remaining<duration(timer.phase,data)?'▶　继续':'▶　开始专注'}</button><button className="btn ghost" onClick={skip}>跳过 →</button></div><div className="associate">◉ <select value={active} onChange={e=>A(e.target.value)}><option value="">将番茄关联到任务</option>{data.tasks.filter(t=>!t.done).map(t=><option key={t.id} value={t.id}>{t.title}</option>)}</select>⌄</div></section><div className="right-stack"><section className="card"><div className="card-title"><div><small className="eyebrow">TODAY AT A GLANCE</small><h3>今日概览</h3></div><button className="text-btn" onClick={()=>P('stats')}>查看统计 ↗</button></div><div className="metrics"><Metric icon="◷" tint="peach" value={`${Math.floor(minutesToday/60)}时 ${minutesToday%60}分`} label="专注时长"/><Metric icon="✳" tint="lav" value={`${completedToday.length} 个`} label="完成番茄"/><Metric icon="✓" tint="mint" value={`${data.tasks.filter(t=>t.done).length} 个`} label="完成任务"/></div><div className="goal"><span>每日专注目标</span><b>{completedToday.length}/8 个番茄</b></div><Progress value={completedToday.length/8*100}/></section><section className="card task-preview"><div className="card-title"><div><small className="eyebrow">YOUR FOCUS LIST</small><h3>接下来要做</h3></div><button className="text-btn" onClick={()=>P('tasks')}>全部任务 ↗</button></div>{data.tasks.filter(t=>!t.done).slice(0,4).map(t=><button className="preview-row" key={t.id} onClick={()=>A(t.id)}><i className="empty-check"/><b>{t.title}</b><Priority value={t.priority}/><span>◉ {t.completed}/{t.estimate}</span></button>)}{!data.tasks.some(t=>!t.done)&&<p className="empty-mini">今天还没有安排任务<br/><button className="text-btn" onClick={()=>P('tasks')}>添加第一个任务 ＋</button></p>}</section></div></div><div className="footnote">✦　专注的每一分钟，都在为更好的自己积累力量。 <span>本地保存 · 无需账号 · 完全私密</span></div></div>}
- {page==='tasks'&&<div className="content"><PageTitle eyebrow="YOUR LEARNING PLAN" title="任务" desc="把大目标拆成清晰的小步骤。" action={<button className="btn primary" onClick={()=>TM({id:'',title:'',priority:'中',estimate:1,due:'',done:false,completed:0,minutes:0})}>＋　添加任务</button>}/><div className="task-summary"><Metric label="进行中" value={`${data.tasks.filter(t=>!t.done).length}`} icon="◷" tint="peach"/><Metric label="已完成" value={`${data.tasks.filter(t=>t.done).length}`} icon="✓" tint="mint"/><Metric label="累计专注" value={`${data.tasks.reduce((a,t)=>a+t.minutes,0)} 分钟`} icon="✳" tint="lav"/></div><section className="card task-list">{data.tasks.length?data.tasks.map(t=><div className={`task-row ${t.done?'done':''}`} key={t.id}><button className={`check ${t.done?'checked':''}`} onClick={()=>S(d=>({...d,tasks:d.tasks.map(x=>x.id===t.id?{...x,done:!x.done}:x)}))}>{t.done?'✓':''}</button><div className="task-info"><b>{t.title}</b><small>{t.due?`截止 ${t.due}`:'无截止日期'} · {t.minutes} 分钟专注</small></div><Priority value={t.priority}/><div className="task-pom"><span>◉ {t.completed}/{t.estimate}</span><Progress value={t.completed/Math.max(1,t.estimate)*100}/></div><button className="icon-btn" onClick={()=>TM(t)}>✎</button><button className="icon-btn danger" onClick={()=>removeTask(t)}>×</button></div>):<Empty icon="☷" title="还没有学习任务" text="添加一个任务，为今天的专注设定方向。"/>}</section></div>}
- {page==='calendar'&&<div className="content"><PageTitle eyebrow="PLAN YOUR TIME" title="日历" desc="让计划有序，也给灵感留白。" action={<button className="btn primary" onClick={()=>EM({id:'',title:'',date:today(),start:'09:00',end:'10:00',taskId:'',done:false})}>＋　新建日程</button>}/><div className="cal-toolbar"><div className="month-nav"><button className="icon-btn" onClick={()=>M(new Date(month.getFullYear(),month.getMonth()-1,1))}>‹</button><b>{month.toLocaleDateString('zh-CN',{year:'numeric',month:'long'})}</b><button className="icon-btn" onClick={()=>M(new Date(month.getFullYear(),month.getMonth()+1,1))}>›</button><button className="btn soft" onClick={()=>M(new Date())}>今天</button></div><div className="cal-actions">{['月','周','日'].map(v=><button className={`view-tab ${view===v?'chosen':''}`} key={v} onClick={()=>V(v)}>{v}视图</button>)}<button className="btn soft" onClick={icsOut}>↓　导出 ICS</button><label className="btn soft">↑　导入 ICS{file('.ics,text/calendar',icsIn)}</label></div></div><section className="card calendar">{view==='月'?<><div className="weekdays">{'一二三四五六日'.split('').map((d,i)=><span className={i>4?'weekend':''} key={d}>{d}</span>)}</div><div className="month-grid">{Array.from({length:42},(_,i)=>{const first=new Date(month.getFullYear(),month.getMonth(),1),dt=new Date(month.getFullYear(),month.getMonth(),1+i-(first.getDay()+6)%7),key=localDate(dt),events=data.events.filter(e=>e.date===key);return <div key={key} className={`cal-day ${dt.getMonth()!==month.getMonth()?'outside':''} ${key===today()?'is-today':''}`}><span>{dt.getDate()}</span>{events.slice(0,2).map(e=><button key={e.id} className="event-chip" onClick={()=>EM(e)}>{e.start} {e.title}</button>)}{events.length>2&&<small>＋{events.length-2} 更多</small>}</div>})}</div></>:<div className="agenda">{(view==='日'?[today()]:days).map(day=><div className="agenda-row" key={day}><b>{day.slice(8)}<small>{fmtDate(day)}</small></b><div>{data.events.filter(e=>e.date===day).sort((a,b)=>a.start.localeCompare(b.start)).map(e=><button key={e.id} onClick={()=>EM(e)}>{e.start}–{e.end}　{e.title}{e.done?' ✓':''}</button>)}{!data.events.some(e=>e.date===day)&&<small>没有安排</small>}</div></div>)}</div>}</section><p className="cal-note">ICS 文件可与 Outlook、Apple 日历等交换。此处为手动文件导入/导出，不提供 Windows 任务栏实时双向同步。</p><section className="card today-events"><h3>今日安排 <small>{fmtDate(today())}</small></h3>{data.events.filter(e=>e.date===today()).sort((a,b)=>a.start.localeCompare(b.start)).map(e=><div className="upcoming" key={e.id}><span>{e.start} – {e.end}</span><b>{e.title}</b><button className={`check ${e.done?'checked':''}`} onClick={()=>S(d=>({...d,events:d.events.map(x=>x.id===e.id?{...x,done:!x.done}:x)}))}>{e.done?'✓':''}</button><button className="icon-btn" onClick={()=>EM(e)}>✎</button></div>)}{!data.events.some(e=>e.date===today())&&<p className="muted">今天还没有安排，留一点弹性给自己。</p>}</section></div>}
- {page==='stats'&&<div className="content"><PageTitle eyebrow="YOUR PROGRESS" title="统计" desc="看见每一份投入，持续走得更远。"/><div className="stats-hero"><span>今日专注时长</span><b>{Math.floor(minutesToday/60)}<small>小时</small> {minutesToday%60}<small>分钟</small></b><i>本地记录，只有你能看见</i></div><div className="stat-grid"><Stat label="本周专注" value={`${data.sessions.filter(s=>days.includes(s.date)).reduce((a,s)=>a+s.minutes,0)} 分钟`} sub="过去 7 天"/><Stat label="本月专注" value={`${data.sessions.filter(s=>s.date.slice(0,7)===today().slice(0,7)).reduce((a,s)=>a+s.minutes,0)} 分钟`} sub="本自然月"/><Stat label="完成番茄" value={`${data.sessions.length} 个`} sub="累计完成"/><Stat label="任务完成率" value={`${data.tasks.length?Math.round(data.tasks.filter(t=>t.done).length/data.tasks.length*100):0}%`} sub={`${data.tasks.filter(t=>t.done).length} / ${data.tasks.length} 个任务`}/><Stat label="连续专注" value={`${streak(data.sessions)} 天`} sub="连续有专注记录"/></div><Chart title="每日专注趋势" values={history(data.sessions,14)}/><Chart title="本周专注节奏" values={days.map(d=>({label:new Date(`${d}T12:00:00`).toLocaleDateString('zh-CN',{weekday:'short'}),mins:data.sessions.filter(s=>s.date===d).reduce((a,s)=>a+s.minutes,0)}))}/><button className="btn soft" onClick={exportCSV}>↓　导出 CSV 数据</button></div>}
- {page==='settings'&&<div className="content"><PageTitle eyebrow="MAKE IT YOURS" title="设置" desc="按自己的节奏，调整 FocusFlow。"/><div className="settings-layout"><div><SettingsCard title="专注时长" desc="设置每个阶段的持续时间（分钟）">{[['专注时长','focus'],['短休息','short'],['长休息','long']].map(([label,key])=><NumberSetting key={key} label={label} value={settings[key as keyof Settings] as number} onChange={v=>changeDuration(key as 'focus'|'short'|'long',v)}/>) }<div className="setting-row"><div><b>长休息频率</b><small>每完成四个番茄后自动进入长休息</small></div><span>每 4 个番茄</span></div></SettingsCard><SettingsCard title="提醒与外观" desc="让专注体验更贴合你的习惯"><Toggle label="阶段结束提示音" checked={settings.sound} onChange={v=>S(d=>({...d,settings:{...d.settings,sound:v}}))}/><Toggle label="桌面通知" detail="需要浏览器授权" checked={settings.notifications} onChange={async v=>{if(v&&'Notification'in window){const p=await Notification.requestPermission();if(p==='granted')S(d=>({...d,settings:{...d.settings,notifications:true}}));else flash('未获得浏览器通知授权')}else S(d=>({...d,settings:{...d.settings,notifications:v}}))}}/><Toggle label="深色主题" checked={settings.theme==='dark'} onChange={v=>S(d=>({...d,settings:{...d.settings,theme:v?'dark':'light'}}))}/></SettingsCard></div><div><SettingsCard title="数据管理" desc="数据保存在此设备的浏览器中"><div className="data-buttons"><button className="btn soft wide" onClick={backup}>↓　导出 JSON 备份</button><label className="btn soft wide">↑　从备份恢复{file('.json,application/json',restore)}</label></div><p className="privacy">◈ 核心数据存储于 IndexedDB，无账号、无云端上传。</p></SettingsCard><SettingsCard title="日历交换" desc="标准 ICS 文件手动导入与导出"><div className="data-buttons"><button className="btn soft wide" onClick={icsOut}>↓　导出日程 ICS</button><label className="btn soft wide">↑　导入日程 ICS{file('.ics,text/calendar',icsIn)}</label></div><p className="privacy">Windows 任务栏日历没有网页可用的可靠双向同步接口。ICS 是手动文件交换，不会自动同步。</p></SettingsCard><p className="version">FocusFlow <span>版本 1.0 · 为专注而造</span></p></div></div></div>}
- </main>{taskModal&&<TaskDialog task={taskModal} close={()=>TM(null)} save={saveTask} />}{eventModal&&<EventDialog item={eventModal} tasks={data.tasks} close={()=>EM(null)} save={saveEvent} />}{toast&&<div className="toast">✦　{toast}</div>}</div>
+export default function App() {
+  return (
+    <AppStoreProvider>
+      <UIProvider>
+        <TimerProvider>
+          <Shell />
+        </TimerProvider>
+      </UIProvider>
+    </AppStoreProvider>
+  );
 }
-function localDate(d:Date){return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`}
-function Metric({icon,label,value,tint}:{icon:string;label:string;value:string;tint:string}){return <div className="metric"><i className={tint}>{icon}</i><b>{value}</b><small>{label}</small></div>}
-function Progress({value}:{value:number}){return <div className="progress"><i style={{width:`${Math.min(100,Math.max(0,value))}%`}}/></div>}
-function Priority({value}:{value:Task['priority']}){return <span className={`priority p-${value}`}>{value}优先</span>}
-function PageTitle({eyebrow,title,desc,action}:{eyebrow:string;title:string;desc:string;action?:React.ReactNode}){return <div className="page-title"><div><small className="eyebrow">{eyebrow}</small><h1>{title}</h1><p>{desc}</p></div>{action}</div>}
-function Empty({icon,title,text}:{icon:string;title:string;text:string}){return <div className="empty"><span>{icon}</span><b>{title}</b><p>{text}</p></div>}
-function Stat({label,value,sub}:{label:string;value:string;sub:string}){return <div className="stat"><small>{label}</small><b>{value}</b><span>{sub}</span></div>}
-function Chart({title,values}:{title:string;values:{label:string;mins:number}[]}){const max=Math.max(30,...values.map(x=>x.mins));return <section className="card chart"><div className="card-title"><h3>{title}</h3><small>分钟 / 日</small></div><div className="bars">{values.map((x,i)=><div className="bar-col" key={i}><small>{x.mins||''}</small><i style={{height:`${Math.max(x.mins?5:1,x.mins/max*100)}%`}}/><span>{x.label}</span></div>)}</div></section>}
-function history(s:Session[],n:number){const out=[];for(let i=n-1;i>=0;i--){const d=new Date();d.setDate(d.getDate()-i);const k=localDate(d);out.push({label:i===0?'今天':d.toLocaleDateString('zh-CN',{month:'numeric',day:'numeric'}),mins:s.filter(x=>x.date===k).reduce((a,x)=>a+x.minutes,0)})}return out}
-function streak(s:Session[]){const set=new Set(s.map(x=>x.date));const d=new Date();if(!set.has(localDate(d)))d.setDate(d.getDate()-1);let n=0;while(set.has(localDate(d))){n++;d.setDate(d.getDate()-1)}return n}
-function SettingsCard({title,desc,children}:{title:string;desc:string;children:React.ReactNode}){return <section className="settings-card"><header><h3>{title}</h3><p>{desc}</p></header>{children}</section>}
-function NumberSetting({label,value,onChange}:{label:string;value:number;onChange:(v:number)=>void}){return <div className="setting-row"><b>{label}</b><div className="number"><button onClick={()=>onChange(Math.max(1,value-1))}>−</button><span>{value}</span><button onClick={()=>onChange(Math.min(180,value+1))}>＋</button></div></div>}
-function Toggle({label,detail,checked,onChange}:{label:string;detail?:string;checked:boolean;onChange:(v:boolean)=>void}){return <div className="setting-row"><div><b>{label}</b>{detail&&<small>{detail}</small>}</div><button className={`toggle ${checked?'on':''}`} onClick={()=>onChange(!checked)}><i/></button></div>}
-function TaskDialog({task,close,save}:{task:Task;close:()=>void;save:(t:Task)=>void}){const[d,S]=useState(task);return <div className="backdrop" onClick={e=>e.target===e.currentTarget&&close()}><form className="dialog" onSubmit={e=>{e.preventDefault();if(d.title.trim())save({...d,id:d.id||uid(),title:d.title.trim()})}}><button type="button" className="close" onClick={close}>×</button><small className="eyebrow">TASK DETAILS</small><h2>{task.id?'编辑任务':'新增任务'}</h2><label>任务名称<input autoFocus required value={d.title} placeholder="例如：复习英语单词" onChange={e=>S({...d,title:e.target.value})}/></label><div className="form-grid"><label>优先级<select value={d.priority} onChange={e=>S({...d,priority:e.target.value as Task['priority']})}><option>高</option><option>中</option><option>低</option></select></label><label>预计番茄<input type="number" min="1" max="99" value={d.estimate} onChange={e=>S({...d,estimate:+e.target.value})}/></label></div><label>截止日期<input type="date" value={d.due} onChange={e=>S({...d,due:e.target.value})}/></label><div className="dialog-actions"><button type="button" className="btn soft" onClick={close}>取消</button><button className="btn primary">保存任务</button></div></form></div>}
-function EventDialog({item,tasks,close,save}:{item:EventItem;tasks:Task[];close:()=>void;save:(e:EventItem)=>void}){const[d,S]=useState(item);return <div className="backdrop" onClick={e=>e.target===e.currentTarget&&close()}><form className="dialog" onSubmit={e=>{e.preventDefault();save({...d,id:d.id||uid()})}}><button type="button" className="close" onClick={close}>×</button><small className="eyebrow">CALENDAR EVENT</small><h2>{item.id?'编辑日程':'新建日程'}</h2><label>日程名称<input autoFocus required value={d.title} onChange={e=>S({...d,title:e.target.value})}/></label><label>日期<input type="date" required value={d.date} onChange={e=>S({...d,date:e.target.value})}/></label><div className="form-grid"><label>开始时间<input type="time" value={d.start} onChange={e=>S({...d,start:e.target.value})}/></label><label>结束时间<input type="time" value={d.end} onChange={e=>S({...d,end:e.target.value})}/></label></div><label>关联任务<select value={d.taskId} onChange={e=>S({...d,taskId:e.target.value})}><option value="">不关联任务</option>{tasks.map(t=><option key={t.id} value={t.id}>{t.title}</option>)}</select></label><div className="dialog-actions"><button type="button" className="btn soft" onClick={close}>取消</button><button className="btn primary">保存日程</button></div></form></div>}
+
+function Shell() {
+  const { data, ready, setSettings } = useApp();
+  const [page, setPage] = useState<PageId>('home');
+  const [focusMode, setFocusMode] = useState(false);
+  useTheme(data.settings.theme);
+
+  useEffect(() => {
+    const onChange = () => {
+      if (!document.fullscreenElement) setFocusMode(false);
+    };
+    document.addEventListener('fullscreenchange', onChange);
+    return () => document.removeEventListener('fullscreenchange', onChange);
+  }, []);
+
+  const enterFocus = async () => {
+    setFocusMode(true);
+    try {
+      if (!document.fullscreenElement) await document.documentElement.requestFullscreen();
+    } catch {
+      /* fullscreen is optional; the immersive layout still works */
+    }
+  };
+
+  const exitFocus = async () => {
+    setFocusMode(false);
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen();
+    } catch {
+      /* ignore */
+    }
+  };
+
+  const toggleTheme = () => {
+    const dark = document.documentElement.dataset.theme === 'dark';
+    setSettings({ theme: dark ? 'light' : 'dark' });
+  };
+
+  if (!ready) {
+    return (
+      <div className="loading-screen">
+        <span className="brandmark">✦</span>
+        <b>FocusFlow</b>
+        <small>正在读取此设备上的数据…</small>
+      </div>
+    );
+  }
+
+  const activeTasks = data.tasks.filter((task) => !task.done).length;
+  const todayPomodoros = data.sessions.filter((session) => session.date === todayKey()).length;
+
+  return (
+    <div className={`shell${focusMode ? ' focus-mode' : ''}`}>
+      {!focusMode && (
+        <Sidebar
+          page={page}
+          onNavigate={(next) => {
+            setPage(next);
+            window.scrollTo({ top: 0 });
+          }}
+          activeTasks={activeTasks}
+          todayPomodoros={todayPomodoros}
+        />
+      )}
+      <main className="main">
+        <Topbar
+          page={page}
+          theme={data.settings.theme}
+          focusMode={focusMode}
+          onToggleTheme={toggleTheme}
+          onExitFocus={() => void exitFocus()}
+        />
+        {page === 'home' && (
+          <HomePage onEnterFocus={() => void enterFocus()} goTasks={() => setPage('tasks')} />
+        )}
+        {page === 'tasks' && <TasksPage goHome={() => setPage('home')} />}
+        {page === 'calendar' && <CalendarPage />}
+        {page === 'stats' && <StatsPage />}
+        {page === 'settings' && <SettingsPage />}
+      </main>
+    </div>
+  );
+}

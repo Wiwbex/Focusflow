@@ -1,0 +1,226 @@
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
+import type { AppData, EventDraft, Settings, Task, TaskDraft, TimerState } from '../types';
+import { createDefaultData } from '../types';
+import { clearStorage, loadData, saveData } from '../lib/storage';
+import { uid } from '../lib/id';
+
+interface AppStoreValue {
+  data: AppData;
+  ready: boolean;
+  update: (updater: (prev: AppData) => AppData) => void;
+  setSettings: (patch: Partial<Settings>) => void;
+  setTimer: (patch: Partial<TimerState>) => void;
+  upsertTask: (id: string | null, draft: TaskDraft) => void;
+  toggleTaskDone: (id: string) => void;
+  deleteTask: (id: string) => void;
+  upsertEvent: (id: string | null, draft: EventDraft) => void;
+  toggleEventDone: (id: string) => void;
+  deleteEvent: (id: string) => void;
+  replaceData: (next: AppData) => void;
+  clearAll: () => void;
+}
+
+const AppStoreContext = createContext<AppStoreValue | null>(null);
+
+export function AppStoreProvider({ children }: { children: ReactNode }) {
+  const [data, setData] = useState<AppData>(() => createDefaultData());
+  const [ready, setReady] = useState(false);
+  const dataRef = useRef(data);
+  dataRef.current = data;
+
+  useEffect(() => {
+    let alive = true;
+    void loadData().then((stored) => {
+      if (!alive) return;
+      setData(stored ?? createDefaultData());
+      setReady(true);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!ready) return;
+    const timeout = window.setTimeout(() => {
+      void saveData(data);
+    }, 250);
+    return () => window.clearTimeout(timeout);
+  }, [data, ready]);
+
+  useEffect(() => {
+    const flush = () => {
+      if (ready) void saveData(dataRef.current);
+    };
+    window.addEventListener('pagehide', flush);
+    document.addEventListener('visibilitychange', flush);
+    return () => {
+      window.removeEventListener('pagehide', flush);
+      document.removeEventListener('visibilitychange', flush);
+    };
+  }, [ready]);
+
+  const update = useCallback((updater: (prev: AppData) => AppData) => {
+    setData((prev) => updater(prev));
+  }, []);
+
+  const setSettings = useCallback((patch: Partial<Settings>) => {
+    setData((prev) => {
+      const settings = { ...prev.settings, ...patch };
+      let timer = prev.timer;
+      if (!timer.running) {
+        const minutes =
+          timer.phase === 'focus' ? settings.focus : timer.phase === 'short' ? settings.short : settings.long;
+        if (patch[timer.phase] !== undefined) {
+          timer = { ...timer, remaining: minutes * 60, minutes };
+        }
+      }
+      return { ...prev, settings, timer };
+    });
+  }, []);
+
+  const setTimer = useCallback((patch: Partial<TimerState>) => {
+    setData((prev) => ({ ...prev, timer: { ...prev.timer, ...patch } }));
+  }, []);
+
+  const upsertTask = useCallback((id: string | null, draft: TaskDraft) => {
+    const now = Date.now();
+    setData((prev) => {
+      if (id) {
+        return {
+          ...prev,
+          tasks: prev.tasks.map((task) =>
+            task.id === id ? { ...task, ...draft, updatedAt: now } : task,
+          ),
+        };
+      }
+      const task: Task = {
+        id: uid(),
+        ...draft,
+        done: false,
+        completed: 0,
+        minutes: 0,
+        createdAt: now,
+        updatedAt: now,
+        completedAt: null,
+      };
+      return { ...prev, tasks: [task, ...prev.tasks] };
+    });
+  }, []);
+
+  const toggleTaskDone = useCallback((id: string) => {
+    setData((prev) => ({
+      ...prev,
+      tasks: prev.tasks.map((task) => {
+        if (task.id !== id) return task;
+        const done = !task.done;
+        return { ...task, done, completedAt: done ? Date.now() : null, updatedAt: Date.now() };
+      }),
+    }));
+  }, []);
+
+  const deleteTask = useCallback((id: string) => {
+    setData((prev) => ({
+      ...prev,
+      tasks: prev.tasks.filter((task) => task.id !== id),
+      events: prev.events.map((event) => (event.taskId === id ? { ...event, taskId: '' } : event)),
+      timer: prev.timer.activeTaskId === id ? { ...prev.timer, activeTaskId: '' } : prev.timer,
+    }));
+  }, []);
+
+  const upsertEvent = useCallback((id: string | null, draft: EventDraft) => {
+    const now = Date.now();
+    setData((prev) => {
+      if (id) {
+        return {
+          ...prev,
+          events: prev.events.map((event) =>
+            event.id === id ? { ...event, ...draft, updatedAt: now } : event,
+          ),
+        };
+      }
+      const eventId = uid();
+      return {
+        ...prev,
+        events: [
+          ...prev.events,
+          {
+            id: eventId,
+            uid: `${eventId}@focusflow.local`,
+            ...draft,
+            done: false,
+            createdAt: now,
+            updatedAt: now,
+          },
+        ],
+      };
+    });
+  }, []);
+
+  const toggleEventDone = useCallback((id: string) => {
+    setData((prev) => ({
+      ...prev,
+      events: prev.events.map((event) =>
+        event.id === id ? { ...event, done: !event.done, updatedAt: Date.now() } : event,
+      ),
+    }));
+  }, []);
+
+  const deleteEvent = useCallback((id: string) => {
+    setData((prev) => ({ ...prev, events: prev.events.filter((event) => event.id !== id) }));
+  }, []);
+
+  const replaceData = useCallback((next: AppData) => {
+    setData({
+      ...next,
+      timer: { ...next.timer, running: false, endAt: null },
+    });
+  }, []);
+
+  const clearAll = useCallback(() => {
+    setData(createDefaultData());
+    void clearStorage();
+  }, []);
+
+  const value = useMemo<AppStoreValue>(
+    () => ({
+      data,
+      ready,
+      update,
+      setSettings,
+      setTimer,
+      upsertTask,
+      toggleTaskDone,
+      deleteTask,
+      upsertEvent,
+      toggleEventDone,
+      deleteEvent,
+      replaceData,
+      clearAll,
+    }),
+    [
+      data,
+      ready,
+      update,
+      setSettings,
+      setTimer,
+      upsertTask,
+      toggleTaskDone,
+      deleteTask,
+      upsertEvent,
+      toggleEventDone,
+      deleteEvent,
+      replaceData,
+      clearAll,
+    ],
+  );
+
+  return <AppStoreContext.Provider value={value}>{children}</AppStoreContext.Provider>;
+}
+
+export function useApp(): AppStoreValue {
+  const value = useContext(AppStoreContext);
+  if (!value) throw new Error('useApp must be used inside AppStoreProvider');
+  return value;
+}
