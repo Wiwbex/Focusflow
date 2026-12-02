@@ -15,6 +15,7 @@ const DB_NAME = 'focusflow';
 const DB_VERSION = 1;
 const STORE = 'app';
 const RECORD_KEY = 'data';
+const CHIME_KEY = 'chime';
 const LS_DATA_KEY = 'focusflow:data:v2';
 const LS_SETTINGS_KEY = 'focusflow:settings:v2';
 const LEGACY_LS_KEY = 'focusflow';
@@ -43,11 +44,11 @@ function openDb(): Promise<IDBDatabase | null> {
   return dbPromise;
 }
 
-function readRecord(db: IDBDatabase): Promise<unknown> {
+function readRecord(db: IDBDatabase, key: IDBValidKey = RECORD_KEY): Promise<unknown> {
   return new Promise((resolve) => {
     try {
       const tx = db.transaction(STORE, 'readonly');
-      const req = tx.objectStore(STORE).get(RECORD_KEY);
+      const req = tx.objectStore(STORE).get(key);
       req.onsuccess = () => resolve(req.result);
       req.onerror = () => resolve(null);
     } catch {
@@ -56,11 +57,11 @@ function readRecord(db: IDBDatabase): Promise<unknown> {
   });
 }
 
-function writeRecord(db: IDBDatabase, data: AppData): Promise<boolean> {
+function writeRecord(db: IDBDatabase, data: unknown, key: IDBValidKey = RECORD_KEY): Promise<boolean> {
   return new Promise((resolve) => {
     try {
       const tx = db.transaction(STORE, 'readwrite');
-      tx.objectStore(STORE).put(data, RECORD_KEY);
+      tx.objectStore(STORE).put(data, key);
       tx.oncomplete = () => resolve(true);
       tx.onerror = () => resolve(false);
       tx.onabort = () => resolve(false);
@@ -70,11 +71,11 @@ function writeRecord(db: IDBDatabase, data: AppData): Promise<boolean> {
   });
 }
 
-function deleteRecord(db: IDBDatabase): Promise<void> {
+function deleteRecord(db: IDBDatabase, key: IDBValidKey = RECORD_KEY): Promise<void> {
   return new Promise((resolve) => {
     try {
       const tx = db.transaction(STORE, 'readwrite');
-      tx.objectStore(STORE).delete(RECORD_KEY);
+      tx.objectStore(STORE).delete(key);
       tx.oncomplete = () => resolve();
       tx.onerror = () => resolve();
       tx.onabort = () => resolve();
@@ -181,7 +182,42 @@ export async function clearStorage(): Promise<void> {
     /* ignore */
   }
   const db = await openDb();
-  if (db) await deleteRecord(db);
+  if (db) {
+    await deleteRecord(db);
+    await deleteRecord(db, CHIME_KEY);
+  }
+}
+
+export interface ChimeRecord {
+  blob: Blob;
+  name: string;
+  savedAt: number;
+}
+
+/** 自定义提示音单独存放，避免几 MB 的音频把 localStorage 塞满。 */
+export async function loadChimeRecord(): Promise<ChimeRecord | null> {
+  const db = await openDb();
+  if (!db) return null;
+  const raw = asRecord(await readRecord(db, CHIME_KEY));
+  if (!raw) return null;
+  const blob = raw.blob;
+  if (!(blob instanceof Blob) || blob.size === 0) return null;
+  return {
+    blob,
+    name: str(raw.name, '自定义提示音'),
+    savedAt: num(raw.savedAt, 0, 0, Number.MAX_SAFE_INTEGER),
+  };
+}
+
+export async function saveChimeRecord(blob: Blob, name: string): Promise<boolean> {
+  const db = await openDb();
+  if (!db) return false;
+  return writeRecord(db, { blob, name, savedAt: Date.now() }, CHIME_KEY);
+}
+
+export async function deleteChimeRecord(): Promise<void> {
+  const db = await openDb();
+  if (db) await deleteRecord(db, CHIME_KEY);
 }
 
 export function isAppData(value: unknown): value is AppData {
@@ -306,6 +342,8 @@ function normalizeSettings(value: unknown): Settings {
     volume: num(raw.volume, DEFAULT_SETTINGS.volume, 0, 1),
     notifications: bool(raw.notifications, DEFAULT_SETTINGS.notifications),
     theme: theme(raw.theme),
+    chime: raw.chime === 'custom' ? 'custom' : 'builtin',
+    chimeName: str(raw.chimeName).slice(0, 80),
   };
 }
 

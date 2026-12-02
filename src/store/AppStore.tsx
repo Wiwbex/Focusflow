@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import type { AppData, EventDraft, Settings, Task, TaskDraft, TimerState } from '../types';
 import { createDefaultData } from '../types';
 import { clearStorage, loadData, saveData } from '../lib/storage';
+import { clearChimeFile, hasCustomChime, initChime } from '../lib/chime';
 import { uid } from '../lib/id';
 
 interface AppStoreValue {
@@ -31,11 +32,19 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let alive = true;
-    void loadData().then((stored) => {
+    void (async () => {
+      const stored = await loadData();
+      await initChime();
       if (!alive) return;
-      setData(stored ?? createDefaultData());
+      const next = stored ?? createDefaultData();
+      // 选了自定义提示音但音频已丢失（换了浏览器、清了数据）时回落到内置音。
+      const settings =
+        next.settings.chime === 'custom' && !hasCustomChime()
+          ? { ...next.settings, chime: 'builtin' as const, chimeName: '' }
+          : next.settings;
+      setData({ ...next, settings });
       setReady(true);
-    });
+    })();
     return () => {
       alive = false;
     };
@@ -180,6 +189,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
 
   const clearAll = useCallback(() => {
     setData(createDefaultData());
+    void clearChimeFile();
     void clearStorage();
   }, []);
 

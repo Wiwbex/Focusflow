@@ -209,3 +209,64 @@ html[data-theme='dark'] .month-nav b {
     min-height: calc(100vh - 150px);
   }
 }
+
+/* ================= 设置项：数值可直接输入 ================= */
+.number input {
+  width: 42px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 500;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  appearance: textfield;
+  -moz-appearance: textfield;
+}
+
+.number input::-webkit-outer-spin-button,
+.number input::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+.number input:focus-visible {
+  outline: 2px solid #9d95f7;
+  outline-offset: -2px;
+  border-radius: 4px;
+}
+
+.number span {
+  width: auto;
+  padding-right: 3px;
+  text-align: left;
+  font-size: 9px;
+  color: #9a9da7;
+}
+
+/* ================= 自定义提示音 ================= */
+.chime-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+
+.chime-actions .btn {
+  height: 30px;
+  padding: 0 12px;
+  font-size: 10px;
+}
+
+.chime-name {
+  max-width: 190px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+html[data-theme=dark] .number input {
+  color: var(--text);
+}

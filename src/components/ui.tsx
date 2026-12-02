@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { Priority } from '../types';
 import { PRIORITY_LABEL } from '../types';
@@ -143,6 +144,25 @@ export function NumberSetting({
   suffix?: string;
   onChange: (value: number) => void;
 }) {
+  const [draft, setDraft] = useState(String(value));
+
+  useEffect(() => {
+    setDraft(String(value));
+  }, [value]);
+
+  const clamp = (input: number) => Math.min(max, Math.max(min, Math.round(input)));
+
+  const commit = () => {
+    const parsed = Number(draft);
+    if (draft.trim() === '' || !Number.isFinite(parsed)) {
+      setDraft(String(value));
+      return;
+    }
+    const next = clamp(parsed);
+    setDraft(String(next));
+    if (next !== value) onChange(next);
+  };
+
   return (
     <div className="setting-row">
       <div>
@@ -150,14 +170,30 @@ export function NumberSetting({
         {detail && <small>{detail}</small>}
       </div>
       <div className="number">
-        <button type="button" aria-label={`减少${label}`} onClick={() => onChange(Math.max(min, value - 1))}>
+        <button type="button" aria-label={`减少${label}`} onClick={() => onChange(clamp(value - 1))}>
           −
         </button>
-        <span>
-          {value}
-          {suffix ?? ''}
-        </span>
-        <button type="button" aria-label={`增加${label}`} onClick={() => onChange(Math.min(max, value + 1))}>
+        <input
+          type="number"
+          inputMode="numeric"
+          min={min}
+          max={max}
+          step={1}
+          value={draft}
+          aria-label={label}
+          onChange={(event) => setDraft(event.target.value)}
+          onBlur={commit}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter') {
+              event.currentTarget.blur();
+            } else if (event.key === 'Escape') {
+              setDraft(String(value));
+              event.currentTarget.blur();
+            }
+          }}
+        />
+        {suffix && <span aria-hidden="true">{suffix.trim()}</span>}
+        <button type="button" aria-label={`增加${label}`} onClick={() => onChange(clamp(value + 1))}>
           ＋
         </button>
       </div>

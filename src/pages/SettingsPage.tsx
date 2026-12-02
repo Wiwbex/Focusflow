@@ -5,7 +5,7 @@ import { useUI } from '../components/UIProvider';
 import { downloadFile } from '../lib/download';
 import { normalizeData } from '../lib/storage';
 import { notificationPermission, requestNotificationPermission } from '../lib/notify';
-import { playChime } from '../lib/sound';
+import { clearChimeFile, importChimeFile, playEndChime } from '../lib/chime';
 import { todayKey } from '../lib/date';
 import { NumberSetting, PageTitle, Segmented, SettingsCard, Toggle } from '../components/ui';
 import type { ThemeMode } from '../types';
@@ -15,7 +15,28 @@ export function SettingsPage() {
   const { toast, confirm } = useUI();
   const { settings } = data;
   const restoreInput = useRef<HTMLInputElement>(null);
+  const chimeInput = useRef<HTMLInputElement>(null);
   const [permission, setPermission] = useState(notificationPermission());
+
+  const pickChime = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    const result = await importChimeFile(file);
+    if (!result.ok) {
+      toast(result.message ?? '音频导入失败。');
+      return;
+    }
+    setSettings({ chime: 'custom', chimeName: file.name.slice(0, 80) });
+    toast(`提示音已切换为「${file.name}」。`);
+    playEndChime({ volume: settings.volume, chime: 'custom' });
+  };
+
+  const resetChime = async () => {
+    await clearChimeFile();
+    setSettings({ chime: 'builtin', chimeName: '' });
+    toast('已恢复内置提示音。');
+  };
 
   const exportJson = () => {
     downloadFile(
@@ -140,10 +161,35 @@ export function SettingsPage() {
           <SettingsCard title="提醒与声音" desc="阶段结束时用声音和系统通知提醒你">
             <Toggle
               label="阶段结束提示音"
-              detail="使用本地 Web Audio 合成，不加载外部音频"
+              detail="阶段结束时播放，可用内置合成音或导入本地音频"
               checked={settings.sound}
               onChange={(value) => setSettings({ sound: value })}
             />
+            <div className="setting-row">
+              <div>
+                <b>提示音源</b>
+                <small className="chime-name">
+                  {settings.chime === 'custom' && settings.chimeName ? settings.chimeName : '内置合成音'}
+                </small>
+              </div>
+              <div className="chime-actions">
+                <button type="button" className="btn soft" onClick={() => chimeInput.current?.click()}>
+                  选择音频
+                </button>
+                {settings.chime === 'custom' && (
+                  <button type="button" className="text-btn" onClick={() => void resetChime()}>
+                    恢复内置
+                  </button>
+                )}
+                <input
+                  ref={chimeInput}
+                  className="file"
+                  type="file"
+                  accept="audio/*,.mp3,.wav,.m4a,.ogg,.aac,.flac"
+                  onChange={(event) => void pickChime(event)}
+                />
+              </div>
+            </div>
             <div className="setting-row">
               <div>
                 <b>提示音音量</b>
@@ -162,7 +208,7 @@ export function SettingsPage() {
                 <button
                   type="button"
                   className="text-btn"
-                  onClick={() => playChime(settings.volume)}
+                  onClick={() => playEndChime(settings)}
                   disabled={settings.volume === 0}
                 >
                   试听

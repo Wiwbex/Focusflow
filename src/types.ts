@@ -1,6 +1,7 @@
 export type Priority = 'high' | 'medium' | 'low';
 export type Phase = 'focus' | 'short' | 'long';
 export type ThemeMode = 'light' | 'dark' | 'system';
+export type ChimeSource = 'builtin' | 'custom';
 export type PageId = 'home' | 'tasks' | 'calendar' | 'stats' | 'settings';
 
 export interface Task {
@@ -61,6 +62,10 @@ export interface Settings {
   volume: number;
   notifications: boolean;
   theme: ThemeMode;
+  /** 阶段结束提示音取自内置合成音还是用户导入的本地音频。 */
+  chime: ChimeSource;
+  /** 自定义提示音的文件名，仅用于展示；音频本体存在 IndexedDB。 */
+  chimeName: string;
 }
 
 export interface AppData {
@@ -99,6 +104,8 @@ export const DEFAULT_SETTINGS: Settings = {
   volume: 0.7,
   notifications: false,
   theme: 'system',
+  chime: 'builtin',
+  chimeName: '',
 };
 
 export function createDefaultData(): AppData {

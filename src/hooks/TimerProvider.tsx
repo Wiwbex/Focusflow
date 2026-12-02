@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState } f
 import type { ReactNode } from 'react';
 import { useApp } from '../store/AppStore';
 import { completePhase, phaseDuration, skipPhase } from '../lib/timer';
-import { playChime } from '../lib/sound';
+import { playEndChime } from '../lib/chime';
 import { showNotification } from '../lib/notify';
 import { useUI } from '../components/UIProvider';
 
@@ -56,7 +56,7 @@ export function TimerProvider({ children }: { children: ReactNode }) {
     const late = Date.now() - finishedAt;
     const settings = current.settings;
     if (late < 5 * 60_000) {
-      if (settings.sound) playChime(settings.volume);
+      if (settings.sound) playEndChime(settings);
       if (settings.notifications) {
         showNotification(
           result.finished === 'focus' ? '专注完成' : '休息结束',
