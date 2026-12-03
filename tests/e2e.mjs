@@ -120,12 +120,24 @@ async function sideNav(page, label) {
   await page.locator('.nav').filter({ hasText: label }).click();
 }
 
+function localDateKey(offsetDays = 0) {
+  const date = new Date();
+  date.setDate(date.getDate() + offsetDays);
+  const pad = (value) => String(value).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
 async function addTask(page, title, estimate = 2) {
-  await sideNav(page, '任务');
+  await sideNav(page, '日历');
   await page.getByRole('button', { name: /添加任务/ }).click();
   await page.getByLabel('任务名称').fill(title);
   await page.getByLabel('预计番茄').fill(String(estimate));
   await page.getByRole('dialog').getByLabel('优先级').selectOption('high');
+  assert.equal(
+    await page.getByLabel('截止日期').inputValue(),
+    localDateKey(),
+    '新增任务默认截止到日历选中的今天',
+  );
   await page.getByRole('button', { name: '保存任务' }).click();
   await page.locator('.task-row').filter({ hasText: title }).waitFor();
 }
@@ -269,7 +281,7 @@ try {
       assert.equal(task.minutes, 25);
       assert.equal(data.sessions[0].taskId, task.id);
 
-      await sideNav(page, '任务');
+      await sideNav(page, '日历');
       const row = page.locator('.task-row').filter({ hasText: '线性代数复习（修订）' });
       assert.match(await row.locator('.task-pom span').textContent(), /1\/2/);
 
@@ -296,7 +308,7 @@ try {
       const options = await page.getByLabel('将番茄关联到任务').locator('option').allInnerTexts();
       assert.ok(!options.includes('线性代数复习（修订）'), '已完成任务不应出现在关联下拉中');
 
-      await sideNav(page, '任务');
+      await sideNav(page, '日历');
       assert.ok((await row.getAttribute('class'))?.includes('done'));
       assert.equal(await row.getByRole('button', { name: '设为当前专注任务' }).isDisabled(), true);
 
@@ -337,8 +349,8 @@ try {
       assert.equal(running.timer.focusTaskId, words.id, '开始时应锁定归属任务');
       assert.match(await page.locator('.associate-meta').innerText(), /本次已锁定/);
 
-      // 任务页的 ▶ 在专注中应被拒绝，不能把已过去的分钟改记到别的任务
-      await sideNav(page, '任务');
+      // 日历右侧任务面板的 ▶ 在专注中应被拒绝，不能把已过去的分钟改记到别的任务
+      await sideNav(page, '日历');
       await page
         .locator('.task-row')
         .filter({ hasText: '数学' })
@@ -413,6 +425,53 @@ try {
     }
   });
 
+  await test('日历按天查看任务：点选日期只看当天任务', async () => {
+    const { context, page } = await newPage(browser);
+    try {
+      await sideNav(page, '日历');
+      const today = localDateKey();
+      const tomorrow = localDateKey(1);
+
+      await page.locator(`.cal-day[data-date="${today}"]`).click();
+      await page.getByRole('button', { name: /添加任务/ }).click();
+      await page.getByLabel('任务名称').fill('今天的计划');
+      assert.equal(await page.getByLabel('截止日期').inputValue(), today);
+      await page.getByRole('button', { name: '保存任务' }).click();
+      await page.locator('.task-row').filter({ hasText: '今天的计划' }).waitFor();
+
+      // 换到明天：右侧只显示明天，今天的任务不应该出现
+      await page.locator(`.cal-day[data-date="${tomorrow}"]`).click();
+      await page.getByText('这一天还没有任务。').waitFor();
+      assert.equal(await page.locator('.task-row').filter({ hasText: '今天的计划' }).count(), 0);
+
+      await page.getByRole('button', { name: /添加任务/ }).click();
+      await page.getByLabel('任务名称').fill('明天的计划');
+      await page.getByRole('button', { name: '保存任务' }).click();
+      await page.locator('.task-row').filter({ hasText: '明天的计划' }).waitFor();
+
+      // 回到今天：只看到今天的任务，月格上显示任务数
+      await page.locator(`.cal-day[data-date="${today}"]`).click();
+      await page.locator('.task-row').filter({ hasText: '今天的计划' }).waitFor();
+      assert.equal(await page.locator('.task-row').filter({ hasText: '明天的计划' }).count(), 0);
+      assert.match(await page.locator(`.cal-day[data-date="${today}"] .cal-task-count`).innerText(), /1/);
+
+      // 未安排日期的任务进入收件箱，可一键安排到选中日期
+      await page.getByRole('button', { name: /添加任务/ }).click();
+      await page.getByLabel('任务名称').fill('还没排期');
+      await page.getByLabel('截止日期').fill('');
+      await page.getByRole('button', { name: '保存任务' }).click();
+      const inbox = page.locator('.inbox-row').filter({ hasText: '还没排期' });
+      await inbox.waitFor();
+      await inbox.getByRole('button', { name: '安排到这一天' }).click();
+      await page.locator('.task-row').filter({ hasText: '还没排期' }).waitFor();
+      await sleep(400);
+      const arranged = await readData(page);
+      assert.equal(arranged.tasks.find((task) => task.title === '还没排期')?.due, today);
+    } finally {
+      await context.close();
+    }
+  });
+
   await test('JSON 备份恢复，CSV / ICS 入口已彻底移除', async () => {
     const { context, page } = await newPage(browser);
     try {
@@ -454,7 +513,7 @@ try {
         .getByRole('dialog', { name: '恢复备份' })
         .getByRole('button', { name: '恢复备份' })
         .click();
-      await sideNav(page, '任务');
+      await sideNav(page, '日历');
       await page.locator('.task-row').filter({ hasText: '备份测试任务' }).waitFor();
       assert.equal(await page.locator('.task-row').filter({ hasText: '恢复时应被移除' }).count(), 0);
     } finally {
@@ -486,7 +545,7 @@ try {
       await sleep(250);
       await sideNav(page, '首页');
       await page.screenshot({ path: path.join(shots, 'e2e-home-mobile.png'), fullPage: true });
-      assert.equal(await page.locator('nav .nav').count(), 5);
+      assert.equal(await page.locator('nav .nav').count(), 4);
 
       await sideNav(page, '设置');
       await page.getByRole('switch', { name: '桌面通知' }).click();
@@ -547,7 +606,7 @@ try {
       await completeCurrentFocus(page);
       await waitForPhase(page, '短暂休息');
 
-      await sideNav(page, '任务');
+      await sideNav(page, '日历');
       const row = page.locator('.task-row').filter({ hasText: '昨天的任务' });
       await row.getByRole('button', { name: '完成 昨天的任务' }).click();
       await sleep(500);

@@ -17,10 +17,10 @@ const ORDER: Record<Priority, number> = { high: 0, medium: 1, low: 2 };
 
 export function HomePage({
   onEnterFocus,
-  goTasks,
+  goCalendar,
 }: {
   onEnterFocus: () => void;
-  goTasks: () => void;
+  goCalendar: () => void;
 }) {
   const { data, setTimer, toggleTaskDone } = useApp();
   const { left, running, toggle, reset, skip } = useTimer();
@@ -254,8 +254,8 @@ export function HomePage({
                 <small className="eyebrow">YOUR FOCUS LIST</small>
                 <h3>接下来要做</h3>
               </div>
-              <button className="text-btn" onClick={goTasks}>
-                全部任务 ↗
+              <button className="text-btn" onClick={goCalendar}>
+                查看日历 ↗
               </button>
             </div>
             {focusTasks.map((task) => (
@@ -291,7 +291,7 @@ export function HomePage({
               <p className="empty-mini">
                 今天还没有安排任务
                 <br />
-                <button className="text-btn" onClick={goTasks}>
+                <button className="text-btn" onClick={goCalendar}>
                   添加第一个任务 ＋
                 </button>
               </p>

@@ -3,26 +3,28 @@ import type { FormEvent } from 'react';
 import type { Priority, Task, TaskDraft } from '../types';
 import { Modal } from './Modal';
 
-function draftFrom(task: Task | null): TaskDraft {
+function draftFrom(task: Task | null, defaultDue: string): TaskDraft {
   return {
     title: task?.title ?? '',
     notes: task?.notes ?? '',
     priority: task?.priority ?? 'medium',
     estimate: task?.estimate ?? 2,
-    due: task?.due ?? '',
+    due: task?.due ?? defaultDue,
   };
 }
 
 export function TaskDialog({
   task,
+  defaultDue = '',
   onClose,
   onSave,
 }: {
   task: Task | null;
+  defaultDue?: string;
   onClose: () => void;
   onSave: (draft: TaskDraft) => void;
 }) {
-  const [draft, setDraft] = useState<TaskDraft>(() => draftFrom(task));
+  const [draft, setDraft] = useState<TaskDraft>(() => draftFrom(task, defaultDue));
   const [error, setError] = useState('');
 
   const submit = (event: FormEvent) => {

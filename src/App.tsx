@@ -6,7 +6,6 @@ import { useTheme } from './hooks/useTheme';
 import { Sidebar } from './components/Sidebar';
 import { Topbar } from './components/Topbar';
 import { HomePage } from './pages/HomePage';
-import { TasksPage } from './pages/TasksPage';
 import { CalendarPage } from './pages/CalendarPage';
 import { StatsPage } from './pages/StatsPage';
 import { SettingsPage } from './pages/SettingsPage';
@@ -97,10 +96,9 @@ function Shell() {
           onExitFocus={() => void exitFocus()}
         />
         {page === 'home' && (
-          <HomePage onEnterFocus={() => void enterFocus()} goTasks={() => setPage('tasks')} />
+          <HomePage onEnterFocus={() => void enterFocus()} goCalendar={() => setPage('calendar')} />
         )}
-        {page === 'tasks' && <TasksPage goHome={() => setPage('home')} />}
-        {page === 'calendar' && <CalendarPage />}
+        {page === 'calendar' && <CalendarPage goHome={() => setPage('home')} />}
         {page === 'stats' && <StatsPage />}
         {page === 'settings' && <SettingsPage />}
       </main>

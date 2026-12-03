@@ -4,7 +4,7 @@ export type Priority = 'high' | 'medium' | 'low';
 export type Phase = 'focus' | 'short' | 'long';
 export type ThemeMode = 'light' | 'dark' | 'system';
 export type ChimeSource = 'builtin' | 'custom';
-export type PageId = 'home' | 'tasks' | 'calendar' | 'stats' | 'settings';
+export type PageId = 'home' | 'calendar' | 'stats' | 'settings';
 
 export interface Task {
   id: string;
@@ -150,7 +150,6 @@ export const PRIORITY_LABEL: Record<Priority, string> = {
 
 export const PAGE_LABEL: Record<PageId, string> = {
   home: '首页',
-  tasks: '任务',
   calendar: '日历',
   stats: '统计',
   settings: '设置',

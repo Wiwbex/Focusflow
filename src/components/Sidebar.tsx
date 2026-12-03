@@ -2,7 +2,6 @@ import type { PageId } from '../types';
 
 const NAV: { id: PageId; label: string; icon: string }[] = [
   { id: 'home', label: '首页', icon: '⌂' },
-  { id: 'tasks', label: '任务', icon: '☷' },
   { id: 'calendar', label: '日历', icon: '▦' },
   { id: 'stats', label: '统计', icon: '▥' },
   { id: 'settings', label: '设置', icon: '⚙' },
@@ -39,7 +38,7 @@ export function Sidebar({
           >
             <span>{item.icon}</span>
             {item.label}
-            {item.id === 'tasks' && activeTasks > 0 && <i>{activeTasks}</i>}
+            {item.id === 'calendar' && activeTasks > 0 && <i>{activeTasks}</i>}
           </button>
         ))}
       </nav>
