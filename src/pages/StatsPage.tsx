@@ -1,8 +1,8 @@
 import { useMemo } from 'react';
 import { useApp } from '../store/AppStore';
 import { useTimer } from '../hooks/TimerProvider';
-import { Chart, PageTitle, Progress, Stat } from '../components/ui';
-import { attributedTaskId, elapsedFocusMinutes } from '../lib/timer';
+import { Chart, PageTitle, Stat } from '../components/ui';
+import { elapsedFocusMinutes } from '../lib/timer';
 import {
   addDays,
   dateKey,
@@ -24,8 +24,6 @@ export function StatsPage() {
   const today = todayKey();
   // 进行中的专注同样计入统计，避免首页与统计页口径不一致；番茄完成后由 session 接管。
   const liveMinutes = elapsedFocusMinutes(timer, left);
-  // 归属任务取自开始时锁定的那个，不跟随下拉里后来选中的任务。
-  const liveTaskId = attributedTaskId(timer);
 
   const weekStart = startOfWeek(new Date());
   const weekKeys = new Set(Array.from({ length: 7 }, (_, i) => dateKey(addDays(weekStart, i))));
@@ -74,27 +72,6 @@ export function StatsPage() {
     [sessions, today, liveMinutes],
   );
 
-  const spends = useMemo(() => {
-    const totals = new Map<string, number>();
-    for (const session of sessions) {
-      const key = session.taskId || 'none';
-      totals.set(key, (totals.get(key) ?? 0) + session.minutes);
-    }
-    if (liveMinutes > 0) {
-      const key = liveTaskId || 'none';
-      totals.set(key, (totals.get(key) ?? 0) + liveMinutes);
-    }
-    return [...totals.entries()]
-      .map(([id, minutes]) => ({
-        id,
-        minutes,
-        title: tasks.find((task) => task.id === id)?.title ?? '未关联任务',
-      }))
-      .sort((a, b) => b.minutes - a.minutes)
-      .slice(0, 5);
-  }, [sessions, tasks, liveMinutes, liveTaskId]);
-  const maxSpend = Math.max(1, ...spends.map((item) => item.minutes));
-
   return (
     <div className="content">
       <PageTitle eyebrow="YOUR PROGRESS" title="统计" desc="看见每一份投入，持续走得更远。" />
@@ -125,24 +102,6 @@ export function StatsPage() {
 
       <Chart title="每日专注趋势" hint="近 14 天 · 分钟" values={daily} />
       <Chart title="每周专注趋势" hint="近 8 周 · 分钟" values={weekly} />
-
-      <section className="card spend-card">
-        <div className="card-title">
-          <h3>任务投入分布</h3>
-          <small>累计专注时长</small>
-        </div>
-        {spends.length === 0 ? (
-          <p className="muted spend-empty">完成第一个番茄后，这里会显示你的时间花在了哪里。</p>
-        ) : (
-          spends.map((item) => (
-            <div className="spend-row" key={item.id}>
-              <b>{item.title}</b>
-              <span>{minutesText(item.minutes)}</span>
-              <Progress value={(item.minutes / maxSpend) * 100} />
-            </div>
-          ))
-        )}
-      </section>
 
       <div className="stats-actions">
         <small>专注时长包含进行中的这一段，番茄个数按已完成统计；不会上传任何数据。</small>

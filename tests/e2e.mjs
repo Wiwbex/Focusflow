@@ -360,11 +360,6 @@ try {
       const blocked = await readData(page);
       assert.equal(blocked.timer.activeTaskId, words.id, '专注中切换任务应被拒绝');
 
-      await sideNav(page, '统计');
-      await sleep(300);
-      const spends = await page.locator('.spend-row b').allInnerTexts();
-      assert.deepEqual(spends, ['背单词'], '进行中的专注只应记在开始时的任务上');
-
       // 跑满整个番茄后，session 与 task.minutes 都应记在背单词上
       await sideNav(page, '首页');
       await sleep(200);

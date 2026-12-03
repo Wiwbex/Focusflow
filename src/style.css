@@ -93,13 +93,6 @@ html[data-theme=dark] .btn.soft:hover{background:#343148;color:#b5adff}
 .day-main small{font-size:9px;color:#a0a2aa;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .day-event.done .day-main b{text-decoration:line-through;color:#a5a7af}
 
-.spend-card{margin-bottom:16px}
-.spend-row{display:grid;grid-template-columns:1fr auto;gap:5px 12px;padding:9px 0;border-bottom:1px solid var(--line);font-size:10px}
-.spend-row:last-child{border-bottom:0}
-.spend-row b{font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.spend-row span{color:#9396a0}
-.spend-row .progress{grid-column:1/-1}
-.spend-empty{padding:12px 0 6px}
 .stats-actions{display:flex;align-items:center;gap:12px;padding:4px 0 20px}
 .stats-actions small{color:#a0a2aa;font-size:9px}
 
