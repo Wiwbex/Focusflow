@@ -1,3 +1,5 @@
+import { todayKey } from './lib/date';
+
 export type Priority = 'high' | 'medium' | 'low';
 export type Phase = 'focus' | 'short' | 'long';
 export type ThemeMode = 'light' | 'dark' | 'system';
@@ -49,6 +51,11 @@ export interface TimerState {
   remaining: number;
   minutes: number;
   round: number;
+  /**
+   * round 所属的自然日（YYYY-MM-DD）。
+   * 跨天后轮次归零，昨天已完成的番茄不会算进今天的「本轮已完成」。
+   */
+  roundDate: string;
   activeTaskId: string;
   /**
    * 本轮专注的归属任务，开始专注那一刻锁定。
@@ -127,6 +134,7 @@ export function createDefaultData(): AppData {
       remaining: DEFAULT_SETTINGS.focus * 60,
       minutes: DEFAULT_SETTINGS.focus,
       round: 0,
+      roundDate: todayKey(),
       activeTaskId: '',
       focusTaskId: null,
     },

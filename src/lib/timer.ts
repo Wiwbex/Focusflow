@@ -26,6 +26,16 @@ export function elapsedFocusMinutes(timer: TimerState, left: number): number {
   return left < total ? Math.floor((total - left) / 60) : 0;
 }
 
+/**
+ * 跨自然日后把番茄轮次归零。
+ * 只重置「本轮已完成 N 个」的计数，不打断正在进行的专注，也不改动任务与历史记录。
+ */
+export function rolloverDay(data: AppData, now = Date.now()): AppData {
+  const today = dateKey(new Date(now));
+  if (data.timer.roundDate === today) return data;
+  return { ...data, timer: { ...data.timer, round: 0, roundDate: today } };
+}
+
 export interface CompleteResult {
   data: AppData;
   finished: Phase;
@@ -41,7 +51,9 @@ export function completePhase(data: AppData, now: number): CompleteResult | null
 
   if (finished === 'focus') {
     const sessionDate = dateKey(new Date(timer.endAt));
-    const rounded = timer.round + 1;
+    // 跨天后的第一轮从 0 开始，昨天的轮次不会延续到今天的进度点与长休息节奏里。
+    const baseRound = timer.roundDate === sessionDate ? timer.round : 0;
+    const rounded = baseRound + 1;
     const next: Phase = rounded >= settings.longBreakEvery ? 'long' : 'short';
     // 结算用的是开始时就锁定的任务，而不是此刻下拉里选中的任务。
     const taskId = attributedTaskId(timer);
@@ -82,13 +94,15 @@ export function completePhase(data: AppData, now: number): CompleteResult | null
           remaining: phaseDuration(next, settings) * 60,
           minutes: phaseDuration(next, settings),
           round: rounded,
+          roundDate: sessionDate,
           focusTaskId: null,
         },
       },
     };
   }
 
-  const nextRound = finished === 'long' ? 0 : timer.round;
+  const nowDate = dateKey(new Date(now));
+  const nextRound = finished === 'long' ? 0 : timer.roundDate === nowDate ? timer.round : 0;
   return {
     finished,
     data: {
@@ -101,6 +115,7 @@ export function completePhase(data: AppData, now: number): CompleteResult | null
         remaining: settings.focus * 60,
         minutes: settings.focus,
         round: nextRound,
+        roundDate: nowDate,
         focusTaskId: null,
       },
     },
@@ -112,7 +127,8 @@ export function skipPhase(data: AppData): AppData {
   const timer = data.timer;
   const settings = data.settings;
   const next: Phase = timer.phase === 'focus' ? 'short' : 'focus';
-  const round = timer.phase === 'long' ? 0 : timer.round;
+  const nowDate = dateKey(new Date());
+  const round = timer.phase === 'long' ? 0 : timer.roundDate === nowDate ? timer.round : 0;
   return {
     ...data,
     timer: {
@@ -123,6 +139,7 @@ export function skipPhase(data: AppData): AppData {
       remaining: phaseDuration(next, settings) * 60,
       minutes: phaseDuration(next, settings),
       round,
+      roundDate: nowDate,
       focusTaskId: null,
     },
   };

@@ -11,6 +11,11 @@ export function todayKey(): string {
   return dateKey(new Date());
 }
 
+/** Timestamp → local calendar date key, used for「今天完成的任务」这类按天归属的判断。 */
+export function dayKeyOf(timestamp: number): string {
+  return dateKey(new Date(timestamp));
+}
+
 export function fromKey(key: string): Date {
   const [y, m, d] = key.split('-').map(Number);
   return new Date(y, (m || 1) - 1, d || 1, 12, 0, 0, 0);

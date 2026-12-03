@@ -2,7 +2,7 @@ import { useApp } from '../store/AppStore';
 import { useTimer } from '../hooks/TimerProvider';
 import { useUI } from '../components/UIProvider';
 import { Metric, PriorityBadge, Progress } from '../components/ui';
-import { minutesText, todayKey } from '../lib/date';
+import { dayKeyOf, minutesText, todayKey } from '../lib/date';
 import { elapsedFocusMinutes, attributedTaskId } from '../lib/timer';
 import type { Priority } from '../types';
 
@@ -29,6 +29,10 @@ export function HomePage({
 
   const today = todayKey();
   const todaySessions = sessions.filter((session) => session.date === today);
+  // 只统计今天完成的任务；昨天完成的任务保留在列表与历史里，但不计入「今日概览」。
+  const doneToday = tasks.filter(
+    (task) => task.done && task.completedAt !== null && dayKeyOf(task.completedAt) === today,
+  ).length;
   const recordedMinutes = todaySessions.reduce((total, session) => total + session.minutes, 0);
   const totalSeconds = Math.max(1, timer.minutes * 60);
   // 本轮专注归属的任务：开始后即锁定，中途改下拉只影响下一轮，不会把这些分钟搬走。
@@ -231,7 +235,7 @@ export function HomePage({
               <Metric
                 icon="✓"
                 tint="mint"
-                value={`${tasks.filter((task) => task.done).length} 个`}
+                value={`${doneToday} 个`}
                 label="完成任务"
               />
             </div>

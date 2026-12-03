@@ -532,6 +532,59 @@ try {
     }
   });
 
+  await test('跨天后「今日」数据自动归零', async () => {
+    const { context, page } = await newPage(browser);
+    try {
+      await addTask(page, '昨天的任务', 1);
+      await page.getByRole('button', { name: '设为当前专注任务' }).click();
+      await page.locator('.welcome').waitFor();
+
+      // 只把页面里的 Date.now 拨回昨天：这一轮番茄与任务完成时间都落在昨天。
+      await advanceClock(page, -24 * 60 * 60 * 1000);
+      // 通知计时器把内部 now 同步到拨回后的时间，否则它会以为这一轮已经结束。
+      await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+      await sleep(150);
+      await completeCurrentFocus(page);
+      await waitForPhase(page, '短暂休息');
+
+      await sideNav(page, '任务');
+      const row = page.locator('.task-row').filter({ hasText: '昨天的任务' });
+      await row.getByRole('button', { name: '完成 昨天的任务' }).click();
+      await sleep(500);
+
+      const yesterday = await readData(page);
+      assert.equal(yesterday.sessions.length, 1);
+      assert.equal(yesterday.tasks.find((item) => item.title === '昨天的任务')?.done, true);
+      assert.equal(yesterday.timer.round, 1);
+
+      // 刷新后时钟回到真实今天，载入时应把「今日」数据归零，但历史记录保留。
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await page.locator('.shell').waitFor({ timeout: 12000 });
+      await sleep(500);
+
+      const metrics = await page.locator('.metrics b').allInnerTexts();
+      assert.deepEqual(metrics, ['0 分钟', '0 个', '0 个']);
+      assert.match(await page.locator('.rounds span').innerText(), /已完成 0\/4/);
+
+      await sideNav(page, '统计');
+      const rate = page.locator('.stat').filter({ hasText: '任务完成率' });
+      assert.equal((await rate.locator('b').innerText()).trim(), '—');
+      assert.match(await rate.locator('span').innerText(), /今天还没有任务/);
+
+      const today = await page.evaluate(() => {
+        const date = new Date();
+        const pad = (value) => String(value).padStart(2, '0');
+        return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+      });
+      const recovered = await readData(page);
+      assert.equal(recovered.timer.round, 0);
+      assert.equal(recovered.timer.roundDate, today);
+      assert.equal(recovered.sessions.length, 1, '昨天的专注历史仍应保留');
+    } finally {
+      await context.close();
+    }
+  });
+
   const failed = results.filter((item) => !item.ok);
   console.log(`\n${results.length - failed.length}/${results.length} 项端到端测试通过。`);
   if (failed.length) process.exitCode = 1;

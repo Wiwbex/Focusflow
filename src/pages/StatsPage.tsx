@@ -6,6 +6,7 @@ import { attributedTaskId, elapsedFocusMinutes } from '../lib/timer';
 import {
   addDays,
   dateKey,
+  dayKeyOf,
   fromKey,
   hoursMinutes,
   lastNDays,
@@ -39,8 +40,13 @@ export function StatsPage() {
       .filter((session) => session.date.slice(0, 7) === today.slice(0, 7))
       .reduce((total, session) => total + session.minutes, 0) + liveMinutes;
   const streak = streakDays(sessions);
-  const doneTasks = tasks.filter((task) => task.done).length;
-  const rate = tasks.length ? Math.round((doneTasks / tasks.length) * 100) : 0;
+  // 任务完成率也按当天口径：今天完成的任务 /（今天完成的 + 仍未完成的任务）。
+  const doneToday = tasks.filter(
+    (task) => task.done && task.completedAt !== null && dayKeyOf(task.completedAt) === today,
+  ).length;
+  const openTasks = tasks.filter((task) => !task.done).length;
+  const dailyTaskTotal = doneToday + openTasks;
+  const rate = dailyTaskTotal ? Math.round((doneToday / dailyTaskTotal) * 100) : 0;
 
   const daily = useMemo(
     () =>
@@ -109,7 +115,11 @@ export function StatsPage() {
         <Stat label="本周专注" value={minutesText(weekMinutes)} sub="本周一至今" />
         <Stat label="本月专注" value={minutesText(monthMinutes)} sub="本自然月" />
         <Stat label="完成番茄" value={`${sessions.length} 个`} sub="累计完成" />
-        <Stat label="任务完成率" value={`${rate}%`} sub={`${doneTasks} / ${tasks.length} 个任务`} />
+        <Stat
+          label="任务完成率"
+          value={dailyTaskTotal ? `${rate}%` : '—'}
+          sub={dailyTaskTotal ? `今日 ${doneToday} / ${dailyTaskTotal} 个任务` : '今天还没有任务'}
+        />
         <Stat label="连续专注" value={`${streak} 天`} sub={streak > 0 ? '保持这个节奏' : '从今天开始'} />
       </div>
 

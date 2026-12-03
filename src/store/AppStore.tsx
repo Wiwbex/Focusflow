@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import type { AppData, EventDraft, Settings, Task, TaskDraft, TimerState } from '../types';
 import { createDefaultData } from '../types';
 import { clearStorage, loadData, saveData } from '../lib/storage';
+import { rolloverDay } from '../lib/timer';
 import { clearChimeFile, hasCustomChime, initChime } from '../lib/chime';
 import { uid } from '../lib/id';
 
@@ -42,7 +43,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
         next.settings.chime === 'custom' && !hasCustomChime()
           ? { ...next.settings, chime: 'builtin' as const, chimeName: '' }
           : next.settings;
-      setData({ ...next, settings });
+      setData({ ...rolloverDay(next), settings });
       setReady(true);
     })();
     return () => {
@@ -67,6 +68,21 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     return () => {
       window.removeEventListener('pagehide', flush);
       document.removeEventListener('visibilitychange', flush);
+    };
+  }, [ready]);
+
+  // 跨自然日自动归零「今日」数据：页面一直开着也能在零点后翻篇。
+  useEffect(() => {
+    if (!ready) return;
+    const rollover = () => setData((prev) => rolloverDay(prev));
+    const timer = window.setInterval(rollover, 30_000);
+    const onWake = () => rollover();
+    document.addEventListener('visibilitychange', onWake);
+    window.addEventListener('focus', onWake);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onWake);
+      window.removeEventListener('focus', onWake);
     };
   }, [ready]);
 
