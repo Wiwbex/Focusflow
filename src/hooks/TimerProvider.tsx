@@ -1,7 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useApp } from '../store/AppStore';
-import { completePhase, phaseDuration, skipPhase } from '../lib/timer';
+import { completePhase, phaseDuration, skipPhase, attributedTaskId } from '../lib/timer';
+import { todayKey } from '../lib/date';
 import { playEndChime } from '../lib/chime';
 import { showNotification } from '../lib/notify';
 import { useUI } from '../components/UIProvider';
@@ -92,20 +93,28 @@ export function TimerProvider({ children }: { children: ReactNode }) {
   const reset = useCallback(() => {
     update((prev) => {
       const minutes = phaseDuration(prev.timer.phase, prev.settings);
+      // 重置 = 作废当前这一段，并把当前任务的番茄进度清零，从第 1 个重新开始。
+      // 专注历史（sessions）与累计时长保留，统计页不会因此回退。
+      const taskId = attributedTaskId(prev.timer);
+      const tasks = taskId
+        ? prev.tasks.map((task) => (task.id === taskId ? { ...task, completed: 0, updatedAt: Date.now() } : task))
+        : prev.tasks;
       return {
         ...prev,
+        tasks,
         timer: {
           ...prev.timer,
           running: false,
           endAt: null,
           remaining: minutes * 60,
           minutes,
-          // 重置等于作废这一段，下一次开始会重新锁定到当时选中的任务。
+          round: 0,
+          roundDate: todayKey(),
           focusTaskId: null,
         },
       };
     });
-    toast('当前阶段已重置。');
+    toast('已重置当前任务的番茄进度。');
   }, [update, toast]);
 
   const skip = useCallback(() => {

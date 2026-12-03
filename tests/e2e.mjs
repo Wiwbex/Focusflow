@@ -214,7 +214,7 @@ try {
       await page.locator('.controls .btn.primary').click();
       assert.match(await page.locator('.pill').textContent(), /正在专注/);
 
-      await page.getByRole('button', { name: '重置当前阶段' }).click();
+      await page.getByRole('button', { name: '重置本轮' }).click();
       assert.match(await page.locator('.pill').textContent(), /准备开始/);
       assert.match(await page.locator('.digits b').textContent(), /25:00/);
 
@@ -321,6 +321,34 @@ try {
       const confirmDialog = page.getByRole('dialog', { name: '删除任务' });
       await confirmDialog.getByRole('button', { name: '删除任务' }).click();
       await waitForCondition(async () => (await page.locator('.task-row').count()) === 0, '任务被删除');
+    } finally {
+      await context.close();
+    }
+  });
+
+  await test('重置清除当前任务的番茄进度', async () => {
+    const { context, page } = await newPage(browser);
+    try {
+      await addTask(page, '重置测试', 2);
+      await page.getByRole('button', { name: '设为当前专注任务' }).click();
+      await sleep(300);
+      await completeCurrentFocus(page);
+      await sleep(450);
+
+      assert.match(await page.locator('.rounds span').innerText(), /第 2 个番茄 · 共 2 个/);
+      assert.equal(await page.locator('.rounds i.filled').count(), 1);
+
+      await page.getByRole('button', { name: '重置本轮' }).click();
+      const dialog = page.getByRole('dialog', { name: '重置本轮专注' });
+      await dialog.getByRole('button', { name: '重置' }).click();
+      await sleep(450);
+
+      const after = await readData(page);
+      assert.equal(after.tasks.find((task) => task.title === '重置测试')?.completed, 0, '任务番茄进度清零');
+      assert.equal(after.sessions.length, 1, '专注历史仍保留');
+      assert.equal(after.timer.round, 0);
+      assert.match(await page.locator('.rounds span').innerText(), /第 1 个番茄 · 共 2 个/);
+      assert.equal(await page.locator('.rounds i.filled').count(), 0);
     } finally {
       await context.close();
     }

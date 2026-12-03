@@ -24,7 +24,7 @@ export function HomePage({
 }) {
   const { data, setTimer, toggleTaskDone } = useApp();
   const { left, running, toggle, reset, skip } = useTimer();
-  const { toast } = useUI();
+  const { toast, confirm } = useUI();
   const { timer, settings, tasks, sessions } = data;
 
   const today = todayKey();
@@ -92,6 +92,19 @@ export function HomePage({
     toast(`「${activeTask.title}」已标记完成。`);
   };
 
+  // 重置会把当前任务的番茄进度清零；有进度时先确认，避免误点丢进度。
+  const handleReset = async () => {
+    if (activeTask && activeTask.completed > 0) {
+      const ok = await confirm({
+        title: '重置本轮专注',
+        message: `将把「${activeTask.title}」已完成的番茄清零，从第 1 个重新开始；专注历史仍会保留。`,
+        confirmText: '重置',
+      });
+      if (!ok) return;
+    }
+    reset();
+  };
+
   return (
     <div className="content home">
       <div className="welcome">
@@ -124,7 +137,7 @@ export function HomePage({
                   : PHASE_DESC[timer.phase]}
               </p>
             </div>
-            <button className="icon-btn" title="重置当前阶段" aria-label="重置当前阶段" onClick={reset}>
+            <button className="icon-btn" title="重置本轮专注" aria-label="重置本轮" onClick={handleReset}>
               ↻
             </button>
           </div>
