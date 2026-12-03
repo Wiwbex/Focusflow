@@ -467,6 +467,14 @@ try {
       await sleep(400);
       const arranged = await readData(page);
       assert.equal(arranged.tasks.find((task) => task.title === '还没排期')?.due, today);
+
+      // 首页「接下来要做」只列当天任务，明天的任务不应出现
+      await sideNav(page, '首页');
+      await page.locator('.preview-row').first().waitFor();
+      const previewTitles = await page.locator('.preview-title').allInnerTexts();
+      assert.ok(previewTitles.includes('今天的计划'), '首页应显示今天任务');
+      assert.ok(previewTitles.includes('还没排期'), '已安排到今天的任务应显示');
+      assert.ok(!previewTitles.includes('明天的计划'), '首页不应显示其他日期的任务');
     } finally {
       await context.close();
     }

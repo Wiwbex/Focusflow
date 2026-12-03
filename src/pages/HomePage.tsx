@@ -53,8 +53,9 @@ export function HomePage({
   const liveFocusMinutes = elapsedFocusMinutes(timer, left);
   const minutesToday = recordedMinutes + liveFocusMinutes;
 
+  // 首页只列当天任务：其他日期与未排期任务到日历里查看，避免把「接下来要做」当成全部任务。
   const focusTasks = tasks
-    .filter((task) => !task.done)
+    .filter((task) => !task.done && task.due === today)
     .sort((a, b) => ORDER[a.priority] - ORDER[b.priority] || (a.due || '9999').localeCompare(b.due || '9999'))
     .slice(0, 4);
 
