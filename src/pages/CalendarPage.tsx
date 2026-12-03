@@ -13,8 +13,7 @@ import {
   formatMonthTitle,
   formatWeekTitle,
   fromKey,
-  isSameMonth,
-  monthGrid,
+  monthCells,
   todayKey,
   weekDays,
   WEEKDAY_SHORT,
@@ -90,7 +89,7 @@ export function CalendarPage({ goHome }: { goHome: () => void }) {
 
   const selectDate = (date: Date) => {
     setSelected(dateKey(date));
-    if (view === 'day' || (view === 'month' && !isSameMonth(date, anchor))) setAnchor(date);
+    if (view === 'day') setAnchor(date);
   };
 
   const goToday = () => {
@@ -221,14 +220,11 @@ export function CalendarPage({ goHome }: { goHome: () => void }) {
     const key = dateKey(date);
     const events = eventsFor(key);
     const count = taskCounts[key] ?? 0;
-    const outside = !isSameMonth(date, anchor);
     return (
       <div
         key={key}
         data-date={key}
-        className={`cal-day${outside ? ' outside' : ''}${key === today ? ' is-today' : ''}${
-          key === selected ? ' is-selected' : ''
-        }`}
+        className={`cal-day${key === today ? ' is-today' : ''}${key === selected ? ' is-selected' : ''}`}
         title="点击查看当天任务"
         onClick={() => selectDate(date)}
         role="button"
@@ -326,7 +322,15 @@ export function CalendarPage({ goHome }: { goHome: () => void }) {
                   </span>
                 ))}
               </div>
-              <div className="month-grid">{monthGrid(anchor).map(dayCell)}</div>
+              <div className="month-grid">
+                {monthCells(anchor).map((date, index) =>
+                  date ? (
+                    dayCell(date)
+                  ) : (
+                    <div key={`blank-${index}`} className="cal-day blank" aria-hidden="true" />
+                  ),
+                )}
+              </div>
             </>
           )}
 

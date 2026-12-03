@@ -333,6 +333,12 @@ html[data-theme=dark] .associate select:disabled {
   overflow: hidden;
 }
 
+.cal-day.blank {
+  background: transparent;
+  cursor: default;
+  pointer-events: none;
+}
+
 .cal-day.is-selected {
   background: var(--soft);
   box-shadow: inset 0 0 0 1px #b9b2f5;

@@ -42,12 +42,17 @@ export function startOfMonth(date: Date): Date {
   return new Date(date.getFullYear(), date.getMonth(), 1, 12);
 }
 
-/** 42 cells covering the month, Monday-first. */
-export function monthGrid(date: Date): Date[] {
+/** Current month's days, Monday-first, padded with blanks so every row stays full. */
+export function monthCells(date: Date): Array<Date | null> {
   const first = startOfMonth(date);
   const offset = (first.getDay() + 6) % 7;
-  const start = addDays(first, -offset);
-  return Array.from({ length: 42 }, (_, i) => addDays(start, i));
+  const total = new Date(date.getFullYear(), date.getMonth() + 1, 0).getDate();
+  const cells: Array<Date | null> = Array.from({ length: offset }, () => null);
+  for (let day = 1; day <= total; day += 1) {
+    cells.push(new Date(date.getFullYear(), date.getMonth(), day, 12));
+  }
+  while (cells.length % 7 !== 0) cells.push(null);
+  return cells;
 }
 
 export function weekDays(date: Date): Date[] {

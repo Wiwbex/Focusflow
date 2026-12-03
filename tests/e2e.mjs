@@ -393,6 +393,18 @@ try {
     const { context, page } = await newPage(browser);
     try {
       await sideNav(page, '日历');
+      const now = new Date();
+      const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+      assert.equal(
+        await page.locator('.cal-day[data-date]').count(),
+        daysInMonth,
+        '月视图只渲染当月日期',
+      );
+      assert.equal(
+        (daysInMonth + (await page.locator('.cal-day.blank').count())) % 7,
+        0,
+        '空白占位补齐整行',
+      );
       await page.getByRole('button', { name: /新建日程/ }).click();
       await page.getByLabel('日程名称').fill('高等数学复习');
       await page.getByLabel('备注').fill('第三章与习题');
