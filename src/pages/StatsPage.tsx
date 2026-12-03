@@ -1,20 +1,19 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { useApp } from '../store/AppStore';
 import { useTimer } from '../hooks/TimerProvider';
 import { Chart, PageTitle, Stat } from '../components/ui';
 import { elapsedFocusMinutes } from '../lib/timer';
 import {
   addDays,
+  addMonths,
   dateKey,
   dayKeyOf,
-  fromKey,
   hoursMinutes,
-  lastNDays,
   minutesText,
+  startOfMonth,
   startOfWeek,
   streakDays,
   todayKey,
-  weeksBack,
 } from '../lib/date';
 
 export function StatsPage() {
@@ -46,30 +45,23 @@ export function StatsPage() {
   const dailyTaskTotal = doneToday + openTasks;
   const rate = dailyTaskTotal ? Math.round((doneToday / dailyTaskTotal) * 100) : 0;
 
-  const daily = useMemo(
-    () =>
-      lastNDays(14).map((key) => ({
-        key,
-        label: key === today ? '今天' : fromKey(key).toLocaleDateString('zh-CN', { month: 'numeric', day: 'numeric' }),
-        mins:
-          sessions.filter((session) => session.date === key).reduce((total, session) => total + session.minutes, 0) +
-          (key === today ? liveMinutes : 0),
-      })),
-    [sessions, today, liveMinutes],
-  );
+  const [chartMonth, setChartMonth] = useState(() => startOfMonth(new Date()));
+  const chartDays = new Date(chartMonth.getFullYear(), chartMonth.getMonth() + 1, 0).getDate();
+  const chartTitle = chartMonth.toLocaleDateString('zh-CN', { year: 'numeric', month: 'long' });
 
-  const weekly = useMemo(
+  // 只保留一张日专注图：一次展示所选月份每一天的专注分钟数，可前后翻月。
+  const monthly = useMemo(
     () =>
-      weeksBack(8).map((start) => {
-        const keys = new Set(Array.from({ length: 7 }, (_, i) => dateKey(addDays(start, i))));
+      Array.from({ length: chartDays }, (_, index) => {
+        const key = dateKey(new Date(chartMonth.getFullYear(), chartMonth.getMonth(), index + 1));
         return {
-          label: start.toLocaleDateString('zh-CN', { month: 'numeric', day: 'numeric' }),
+          label: String(index + 1),
           mins:
-            sessions.filter((session) => keys.has(session.date)).reduce((total, session) => total + session.minutes, 0) +
-            (keys.has(today) ? liveMinutes : 0),
+            sessions.filter((session) => session.date === key).reduce((total, session) => total + session.minutes, 0) +
+            (key === today ? liveMinutes : 0),
         };
       }),
-    [sessions, today, liveMinutes],
+    [sessions, chartMonth, chartDays, today, liveMinutes],
   );
 
   return (
@@ -100,8 +92,22 @@ export function StatsPage() {
         <Stat label="连续专注" value={`${streak} 天`} sub={streak > 0 ? '保持这个节奏' : '从今天开始'} />
       </div>
 
-      <Chart title="每日专注趋势" hint="近 14 天 · 分钟" values={daily} />
-      <Chart title="每周专注趋势" hint="近 8 周 · 分钟" values={weekly} />
+      <Chart
+        title="每日专注趋势"
+        hint="每日专注分钟"
+        values={monthly}
+        action={
+          <div className="chart-month">
+            <button className="icon-btn" aria-label="上一个月" onClick={() => setChartMonth((prev) => addMonths(prev, -1))}>
+              ‹
+            </button>
+            <b>{chartTitle}</b>
+            <button className="icon-btn" aria-label="下一个月" onClick={() => setChartMonth((prev) => addMonths(prev, 1))}>
+              ›
+            </button>
+          </div>
+        }
+      />
 
       <div className="stats-actions">
         <small>专注时长包含进行中的这一段，番茄个数按已完成统计；不会上传任何数据。</small>

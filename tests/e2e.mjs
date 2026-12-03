@@ -487,6 +487,43 @@ try {
     }
   });
 
+  await test('统计页按月查看每日专注', async () => {
+    const { context, page } = await newPage(browser);
+    try {
+      await addTask(page, '月度专注', 1);
+      await sideNav(page, '首页');
+      await sleep(300);
+      await completeCurrentFocus(page, 1);
+      await sleep(500);
+      await sideNav(page, '统计');
+      await sleep(300);
+
+      const now = new Date();
+      const days = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+      assert.equal(await page.locator('.chart').count(), 1, '只保留一张日专注图');
+      assert.match(
+        await page.locator('.chart-month b').innerText(),
+        new RegExp(`${now.getFullYear()}年${now.getMonth() + 1}月`),
+        '默认显示当前月份',
+      );
+      assert.equal(await page.locator('.chart .bar-col').count(), days, '当前月每天一列');
+
+      await page.getByRole('button', { name: '上一个月' }).click();
+      const prev = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+      const prevDays = new Date(prev.getFullYear(), prev.getMonth() + 1, 0).getDate();
+      assert.match(
+        await page.locator('.chart-month b').innerText(),
+        new RegExp(`${prev.getFullYear()}年${prev.getMonth() + 1}月`),
+      );
+      assert.equal(await page.locator('.chart .bar-col').count(), prevDays, '切换后按该月天数渲染');
+
+      await page.getByRole('button', { name: '下一个月' }).click();
+      assert.equal(await page.locator('.chart .bar-col').count(), days);
+    } finally {
+      await context.close();
+    }
+  });
+
   await test('JSON 备份恢复，CSV / ICS 入口已彻底移除', async () => {
     const { context, page } = await newPage(browser);
     try {

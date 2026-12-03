@@ -82,17 +82,22 @@ export function Chart({
   title,
   hint,
   values,
+  action,
 }: {
   title: string;
   hint?: string;
   values: { label: string; mins: number }[];
+  action?: ReactNode;
 }) {
   const max = Math.max(30, ...values.map((item) => item.mins));
   return (
     <section className="card chart">
       <div className="card-title">
         <h3>{title}</h3>
-        <small>{hint ?? '分钟 / 日'}</small>
+        <div className="chart-side">
+          <small>{hint ?? '分钟 / 日'}</small>
+          {action}
+        </div>
       </div>
       <div className="bars">
         {values.map((item, index) => (

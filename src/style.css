@@ -581,3 +581,62 @@ html[data-theme=dark] .week-head em {
     display: none;
   }
 }
+
+.chart .card-title .chart-side {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.chart .card-title .chart-side > small {
+  font-size: 9px;
+  color: #a2a4ad;
+}
+
+.chart-month {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.chart-month b {
+  min-width: 80px;
+  text-align: center;
+  font-size: 11px;
+  font-weight: 600;
+  color: #6b6f7b;
+}
+
+.chart-month .icon-btn {
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  font-size: 13px;
+}
+
+html[data-theme='dark'] .chart .card-title .chart-side > small {
+  color: #969aa5;
+}
+
+html[data-theme='dark'] .chart-month b {
+  color: #d4d5dd;
+}
+
+@media (max-width: 720px) {
+  .bars {
+    gap: 2px;
+  }
+
+  .bar-col > span {
+    font-size: 7px;
+  }
+
+  .bar-col:not(:nth-child(5n + 1)) > span {
+    display: none;
+  }
+
+  .chart-month b {
+    min-width: 64px;
+    font-size: 10px;
+  }
+}
