@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { useApp } from '../store/AppStore';
 import { useTimer } from '../hooks/TimerProvider';
 import { useUI } from '../components/UIProvider';
@@ -53,11 +54,22 @@ export function HomePage({
   const liveFocusMinutes = elapsedFocusMinutes(timer, left);
   const minutesToday = recordedMinutes + liveFocusMinutes;
 
-  // 首页只列当天任务：其他日期与未排期任务到日历里查看，避免把「接下来要做」当成全部任务。
-  const focusTasks = tasks
+  // 首页与关联下拉都只使用当天未完成任务；其他日期与未排期任务到日历里查看。
+  const todayOpenTasks = tasks
     .filter((task) => !task.done && task.due === today)
-    .sort((a, b) => ORDER[a.priority] - ORDER[b.priority] || (a.due || '9999').localeCompare(b.due || '9999'))
-    .slice(0, 4);
+    .sort((a, b) => ORDER[a.priority] - ORDER[b.priority] || (a.due || '9999').localeCompare(b.due || '9999'));
+  const focusTasks = todayOpenTasks.slice(0, 4);
+
+  // 非当天任务不再作为首页关联对象；正在进行的专注不打断，结束后自动清理。
+  useEffect(() => {
+    if (focusInProgress || !timer.activeTaskId) return;
+    const active = tasks.find((task) => task.id === timer.activeTaskId);
+    if (!active || active.done || active.due !== today) {
+      setTimer({ activeTaskId: '' });
+    }
+  }, [focusInProgress, setTimer, tasks, timer.activeTaskId, today]);
+
+  const selectableFocusTask = todayOpenTasks.some((task) => task.id === focusTask) ? focusTask : '';
 
   const paused = !running && left < totalSeconds;
   const status = showTaskDone
@@ -198,7 +210,7 @@ export function HomePage({
           <div className="associate">
             ◉
             <select
-              value={focusTask}
+              value={selectableFocusTask}
               aria-label="将番茄关联到任务"
               disabled={focusInProgress}
               title={
@@ -214,13 +226,11 @@ export function HomePage({
               }}
             >
               <option value="">将番茄关联到任务</option>
-              {tasks
-                .filter((task) => !task.done || task.id === focusTask)
-                .map((task) => (
-                  <option key={task.id} value={task.id}>
-                    {task.title}
-                  </option>
-                ))}
+              {todayOpenTasks.map((task) => (
+                <option key={task.id} value={task.id}>
+                  {task.title}
+                </option>
+              ))}
             </select>
             {activeTask && (
               <small className="associate-meta">

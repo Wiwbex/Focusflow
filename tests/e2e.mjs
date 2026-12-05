@@ -60,6 +60,23 @@ async function newPage(browser, options = {}) {
     locale: 'zh-CN',
     acceptDownloads: true,
   });
+  if (options.clockOffsetMs) {
+    // 把页面内的 Date 整体平移，使依赖日期/午夜边界的用例不随真实运行时刻变化。
+    await context.addInitScript((offset) => {
+      const RealDate = Date;
+      const shiftedNow = () => RealDate.now() + offset;
+      class ShiftedDate extends RealDate {
+        constructor(...args) {
+          if (args.length === 0) super(shiftedNow());
+          else super(...args);
+        }
+        static now() {
+          return shiftedNow();
+        }
+      }
+      window.Date = ShiftedDate;
+    }, options.clockOffsetMs);
+  }
   const page = await context.newPage();
   const consoleErrors = [];
   const failedResponses = [];
@@ -227,7 +244,12 @@ try {
   });
 
   await test('自然完成计时、记录专注并四轮后进入长休息', async () => {
-    const { context, page } = await newPage(browser);
+    // 固定到当天中午启动：四轮共 100 分钟的模拟计时不会跨过午夜，避免轮次按设计清零。
+    const noon = new Date();
+    noon.setHours(12, 0, 0, 0);
+    const { context, page } = await newPage(browser, {
+      clockOffsetMs: noon.getTime() - Date.now(),
+    });
     try {
       for (let round = 1; round <= 4; round += 1) {
         if (round > 1) {
@@ -412,7 +434,7 @@ try {
     }
   });
 
-  await test('日历月/周/日视图与日程完整 CRUD', async () => {
+  await test('日历月视图与日程完整 CRUD', async () => {
     const { context, page } = await newPage(browser);
     try {
       await sideNav(page, '日历');
@@ -428,33 +450,38 @@ try {
         0,
         '空白占位补齐整行',
       );
+
+      // 只保留月视图：周/日视图入口彻底移除
+      assert.equal(await page.locator('.view-tab').count(), 0, '不应再有视图切换按钮');
+      assert.equal(await page.getByRole('button', { name: '周视图' }).count(), 0);
+      assert.equal(await page.getByRole('button', { name: '日视图' }).count(), 0);
+
       await page.getByRole('button', { name: /新建日程/ }).click();
       await page.getByLabel('日程名称').fill('高等数学复习');
       await page.getByLabel('备注').fill('第三章与习题');
       await page.getByRole('button', { name: '保存日程' }).click();
-      await page.locator('.event-chip').filter({ hasText: '高等数学复习' }).waitFor();
+      const chip = page.locator('.event-chip').filter({ hasText: '高等数学复习' });
+      await chip.waitFor();
 
-      await page.getByRole('button', { name: '周视图' }).click();
-      await page.locator('.week-event').filter({ hasText: '高等数学复习' }).waitFor();
-      await page.getByRole('button', { name: '日视图' }).click();
-      await page.locator('.day-event').filter({ hasText: '高等数学复习' }).waitFor();
-
-      await page.locator('.day-main').filter({ hasText: '高等数学复习' }).click();
+      await chip.click();
       await page.getByLabel('日程名称').fill('高等数学复习（完成）');
       await page.getByRole('button', { name: '保存日程' }).click();
-      await page.locator('.day-event').filter({ hasText: '高等数学复习（完成）' }).waitFor();
+      const renamed = page.locator('.event-chip').filter({ hasText: '高等数学复习（完成）' });
+      await renamed.waitFor();
 
-      await page.locator('.day-view').getByRole('button', { name: '标记为已完成' }).click();
-      assert.ok((await page.locator('.day-event').getAttribute('class'))?.includes('done'));
+      // 月视图里通过右侧「当天」面板完成日程
+      await page.locator('.day-panel .upcoming').getByRole('button', { name: '标记为已完成' }).click();
+      await sleep(250);
+      const markedDone = await readData(page);
+      assert.equal(markedDone.events[0].done, true);
 
-      await page.locator('.day-main').filter({ hasText: '高等数学复习（完成）' }).click();
+      await renamed.click();
       await page.getByRole('button', { name: '删除日程' }).click();
       await page
         .getByRole('dialog', { name: '删除日程' })
         .getByRole('button', { name: '删除日程' })
         .click();
-      await page.locator('.day-view .empty').waitFor();
-      assert.equal(await page.locator('.day-event').count(), 0);
+      await waitForCondition(async () => (await page.locator('.event-chip').count()) === 0, '日程被删除');
     } finally {
       await context.close();
     }
@@ -510,6 +537,40 @@ try {
       assert.ok(previewTitles.includes('今天的计划'), '首页应显示今天任务');
       assert.ok(previewTitles.includes('还没排期'), '已安排到今天的任务应显示');
       assert.ok(!previewTitles.includes('明天的计划'), '首页不应显示其他日期的任务');
+
+      const associateOptions = await page.getByLabel('将番茄关联到任务').locator('option').allInnerTexts();
+      assert.ok(associateOptions.includes('今天的计划'), '关联下拉应显示今天任务');
+      assert.ok(associateOptions.includes('还没排期'), '已安排到今天的任务应出现在关联下拉');
+      assert.ok(!associateOptions.includes('明天的计划'), '关联下拉不应显示其他日期的任务');
+    } finally {
+      await context.close();
+    }
+  });
+
+  await test('逾期任务不能关联为当前专注任务', async () => {
+    const { context, page } = await newPage(browser);
+    try {
+      await sideNav(page, '日历');
+      const yesterdayDate = new Date();
+      yesterdayDate.setDate(yesterdayDate.getDate() - 1);
+      if (yesterdayDate.getMonth() !== new Date().getMonth()) {
+        await page.getByRole('button', { name: '上一段' }).click();
+      }
+      const yesterday = localDateKey(-1);
+      await page.locator(`.cal-day[data-date="${yesterday}"]`).click();
+      await page.getByRole('button', { name: /添加任务/ }).click();
+      await page.getByLabel('任务名称').fill('高数补做');
+      assert.equal(await page.getByLabel('截止日期').inputValue(), yesterday);
+      await page.getByRole('button', { name: '保存任务' }).click();
+
+      const row = page.locator('.task-row').filter({ hasText: '高数补做' });
+      await row.waitFor();
+      await row.getByRole('button', { name: '设为当前专注任务' }).click();
+      await page.getByText('不能关联已逾期任务。').waitFor();
+
+      const afterClick = await readData(page);
+      assert.equal(afterClick.timer.activeTaskId, '', '逾期任务不应被关联到计时器');
+      assert.ok(await page.locator('.cal-toolbar').isVisible(), '仍停留在日历页');
     } finally {
       await context.close();
     }

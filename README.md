@@ -36,12 +36,12 @@ FocusFlow 是一款本地优先的个人番茄钟与学习规划应用。它把�
 环境要求：
 
 - Node.js 20 或更高版本
-- pnpm（项目使用 pnpm 作为包管理器）
+- npm（随 Node.js 一并安装）
 - 运行端到端测试需要本机安装 Microsoft Edge 或 Google Chrome
 
 ```sh
-pnpm install
-pnpm dev
+npm install
+npm run dev
 ```
 
 打开 Vite 输出的地址（默认 `http://localhost:5173/`）。`localhost` 在现代浏览器中视为安全上下文，因此通知、Service Worker 等能力在本地开发时也可正常测试。
@@ -49,8 +49,8 @@ pnpm dev
 生产构建：
 
 ```sh
-pnpm build      # 类型检查 + 构建，产物输出到 dist/
-pnpm preview    # 本地预览生产构建
+npm run build      # 类型检查 + 构建，产物输出到 dist/
+npm run preview    # 本地预览生产构建
 ```
 
 部署时把 `dist/` 目录作为静态站点托管即可，支持任意静态文件服务器或 GitHub Pages 等平台。**必须通过 HTTP(S) 访问**（不要直接双击 `dist/index.html`），否则 Service Worker 与通知不可用。
@@ -69,17 +69,17 @@ pnpm preview    # 本地预览生产构建
 ## 测试
 
 ```sh
-pnpm test       # 等价于 pnpm test:e2e
+npm test       # 等价于 npm run test:e2e
 ```
 
-执行流程：先 `pnpm build`，再启动 `vite preview`（127.0.0.1:4173），用本机 Edge / Chrome 无头运行 `tests/e2e.mjs` 中的 13 组端到端用例：
+执行流程：先 `npm run build`，再启动 `vite preview`（127.0.0.1:4173），用本机 Edge / Chrome 无头运行 `tests/e2e.mjs` 中的 14 组端到端用例：
 
 1. 首次加载无控制台 / 页面错误，无失败请求，IndexedDB 与 localStorage 职责正确
 2. 开始、刷新恢复、暂停、继续、重置与跳过
 3. 自然完成计时、写入专注记录、四轮后进入长休息
 4. 任务新增、编辑、关联番茄、完成与确认删除
 5. 专注归属在计时中不会被切换任务搬走
-6. 日历月 / 周 / 日视图与日程完整 CRUD
+6. 日历（仅月视图）与日程完整 CRUD
 7. JSON 备份与恢复，CSV / ICS 入口确认已移除
 8. 主题持久化、专注模式与移动端布局
 9. 生产构建首次访问后断网重载
@@ -87,6 +87,7 @@ pnpm test       # 等价于 pnpm test:e2e
 11. 日历按天查看任务：点选日期只显示当天任务、新任务默认落在选中日、未排期任务可安排到选中日
 12. 统计页按月查看每日专注：只保留一张日专注图，可前后翻月并显示该月每一天的专注分钟
 13. 重置清除当前任务的番茄进度：确认后任务进度与轮次清零，专注历史仍保留
+14. 逾期任务不能关联为当前专注任务：点击「设为当前专注任务」提示「不能关联已逾期任务」，计时器不被写入
 
 测试过程会把界面截图写入 `.shots/`，把失败产物写入 `test-results/`，两者均已在 `.gitignore` 中排除。
 

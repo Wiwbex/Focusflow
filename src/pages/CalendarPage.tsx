@@ -4,25 +4,21 @@ import { useTimer } from '../hooks/TimerProvider';
 import { useUI } from '../components/UIProvider';
 import { EventDialog } from '../components/EventDialog';
 import { TaskDialog } from '../components/TaskDialog';
-import { Empty, PageTitle, Progress } from '../components/ui';
+import { PageTitle, Progress } from '../components/ui';
 import {
-  addDays,
   addMonths,
   dateKey,
   formatDayTitle,
   formatMonthTitle,
-  formatWeekTitle,
   fromKey,
   monthCells,
   todayKey,
-  weekDays,
   WEEKDAY_SHORT,
 } from '../lib/date';
 import { attributedTaskId, elapsedFocusMinutes } from '../lib/timer';
 import type { CalendarEvent, EventDraft, Priority, Task, TaskDraft } from '../types';
 import { PRIORITY_LABEL } from '../types';
 
-type View = 'month' | 'week' | 'day';
 type DialogState = { event: CalendarEvent | null; date: string };
 
 const ORDER: Record<Priority, number> = { high: 0, medium: 1, low: 2 };
@@ -42,7 +38,6 @@ export function CalendarPage({ goHome }: { goHome: () => void }) {
     useApp();
   const { left, running } = useTimer();
   const { toast, confirm } = useUI();
-  const [view, setView] = useState<View>('month');
   const [anchor, setAnchor] = useState(() => new Date());
   const [selected, setSelected] = useState(() => todayKey());
   const [dialog, setDialog] = useState<DialogState | null>(null);
@@ -70,27 +65,11 @@ export function CalendarPage({ goHome }: { goHome: () => void }) {
   const dayEvents = eventsFor(selected);
   const unscheduled = data.tasks.filter((task) => !task.done && !task.due);
 
-  const title =
-    view === 'month'
-      ? formatMonthTitle(anchor)
-      : view === 'week'
-        ? formatWeekTitle(anchor)
-        : formatDayTitle(selectedDate);
+  const title = formatMonthTitle(anchor);
 
-  const shift = (direction: number) => {
-    if (view === 'month') setAnchor((current) => addMonths(current, direction));
-    else if (view === 'week') setAnchor((current) => addDays(current, direction * 7));
-    else {
-      const next = addDays(selectedDate, direction);
-      setSelected(dateKey(next));
-      setAnchor(next);
-    }
-  };
+  const shift = (direction: number) => setAnchor((current) => addMonths(current, direction));
 
-  const selectDate = (date: Date) => {
-    setSelected(dateKey(date));
-    if (view === 'day') setAnchor(date);
-  };
+  const selectDate = (date: Date) => setSelected(dateKey(date));
 
   const goToday = () => {
     const now = new Date();
@@ -143,6 +122,14 @@ export function CalendarPage({ goHome }: { goHome: () => void }) {
   const focusTask = (task: Task) => {
     if (task.done) {
       toast('这个任务已经完成了。');
+      return;
+    }
+    if (task.due && task.due < today) {
+      toast('不能关联已逾期任务。');
+      return;
+    }
+    if (task.due !== today) {
+      toast('只能关联今天的任务，到了当天再开始这个番茄。');
       return;
     }
     if (focusInProgress && task.id !== focusTaskId) {
@@ -200,7 +187,15 @@ export function CalendarPage({ goHome }: { goHome: () => void }) {
         <button
           className="icon-btn start-task"
           aria-label="设为当前专注任务"
-          title={task.done ? '任务已完成' : '设为当前专注任务'}
+          title={
+            task.done
+              ? '任务已完成'
+              : task.due && task.due < today
+                ? '已逾期，不能关联'
+                : task.due !== today
+                  ? '非当天任务，当天再关联'
+                  : '设为当前专注任务'
+          }
           disabled={task.done}
           onClick={() => focusTask(task)}
         >
@@ -254,7 +249,6 @@ export function CalendarPage({ goHome }: { goHome: () => void }) {
               event.stopPropagation();
               setSelected(key);
               setAnchor(date);
-              setView('day');
             }}
           >
             ＋{events.length - 2} 更多
@@ -295,113 +289,26 @@ export function CalendarPage({ goHome }: { goHome: () => void }) {
             今天
           </button>
         </div>
-        <div className="cal-actions">
-          {(['month', 'week', 'day'] as View[]).map((item) => (
-            <button
-              className={`view-tab${view === item ? ' chosen' : ''}`}
-              key={item}
-              onClick={() => {
-                setView(item);
-                if (item === 'day') setAnchor(selectedDate);
-              }}
-            >
-              {item === 'month' ? '月' : item === 'week' ? '周' : '日'}视图
-            </button>
-          ))}
-        </div>
       </div>
 
       <div className="calendar-layout">
         <section className="card calendar">
-          {view === 'month' && (
-            <>
-              <div className="weekdays">
-                {WEEKDAY_SHORT.map((day, index) => (
-                  <span className={index > 4 ? 'weekend' : ''} key={day}>
-                    {day}
-                  </span>
-                ))}
-              </div>
-              <div className="month-grid">
-                {monthCells(anchor).map((date, index) =>
-                  date ? (
-                    dayCell(date)
-                  ) : (
-                    <div key={`blank-${index}`} className="cal-day blank" aria-hidden="true" />
-                  ),
-                )}
-              </div>
-            </>
-          )}
-
-          {view === 'week' && (
-            <div className="week-board">
-              {weekDays(anchor).map((date) => {
-                const key = dateKey(date);
-                const events = eventsFor(key);
-                const count = taskCounts[key] ?? 0;
-                return (
-                  <div className="week-col" key={key}>
-                    <button
-                      className={`week-head${key === today ? ' is-today' : ''}${
-                        key === selected ? ' is-selected' : ''
-                      }`}
-                      data-date={key}
-                      onClick={() => selectDate(date)}
-                    >
-                      <small>周{WEEKDAY_SHORT[(date.getDay() + 6) % 7]}</small>
-                      <b>{date.getDate()}</b>
-                      {count > 0 && <em>☷ {count}</em>}
-                    </button>
-                    <div className="week-events">
-                      {events.map((item) => (
-                        <button
-                          key={item.id}
-                          className={`week-event${item.done ? ' done' : ''}`}
-                          onClick={() => setDialog({ event: item, date: item.date })}
-                        >
-                          <small>{item.start}</small>
-                          <b>{item.title}</b>
-                        </button>
-                      ))}
-                      {events.length === 0 && <small className="week-empty">—</small>}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-
-          {view === 'day' && (
-            <div className="day-view">
-              {dayEvents.length === 0 ? (
-                <Empty icon="▦" title="这一天还没有安排" text="点击右上角「新建日程」，为这一天留一个清晰的坐标。" />
+          <div className="weekdays">
+            {WEEKDAY_SHORT.map((day, index) => (
+              <span className={index > 4 ? 'weekend' : ''} key={day}>
+                {day}
+              </span>
+            ))}
+          </div>
+          <div className="month-grid">
+            {monthCells(anchor).map((date, index) =>
+              date ? (
+                dayCell(date)
               ) : (
-                dayEvents.map((item) => {
-                  const task = data.tasks.find((entry) => entry.id === item.taskId);
-                  return (
-                    <div className={`day-event${item.done ? ' done' : ''}`} key={item.id}>
-                      <span className="day-time">
-                        {item.start}
-                        <small>{item.end}</small>
-                      </span>
-                      <button className="day-main" onClick={() => setDialog({ event: item, date: item.date })}>
-                        <b>{item.title}</b>
-                        <small>{task ? `关联任务：${task.title}` : item.notes || '未关联任务'}</small>
-                      </button>
-                      <button
-                        className={`check ${item.done ? 'checked' : ''}`}
-                        aria-label={item.done ? '标记为未完成' : '标记为已完成'}
-                        onClick={() => toggleEventDone(item.id)}
-                      >
-                        {item.done ? '✓' : ''}
-                      </button>
-                    </div>
-                  );
-                })
-              )}
-            </div>
-          )}
+                <div key={`blank-${index}`} className="cal-day blank" aria-hidden="true" />
+              ),
+            )}
+          </div>
         </section>
 
         <aside className="card day-panel">
