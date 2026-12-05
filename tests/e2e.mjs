@@ -530,6 +530,9 @@ try {
       const arranged = await readData(page);
       assert.equal(arranged.tasks.find((task) => task.title === '还没排期')?.due, today);
 
+      const calendarBadge = page.locator('.nav').filter({ hasText: '日历' }).locator('i');
+      assert.equal(await calendarBadge.innerText(), '2', '日历角标只统计当天未完成任务');
+
       // 首页「接下来要做」只列当天任务，明天的任务不应出现
       await sideNav(page, '首页');
       await page.locator('.preview-row').first().waitFor();
@@ -565,6 +568,16 @@ try {
 
       const row = page.locator('.task-row').filter({ hasText: '高数补做' });
       await row.waitFor();
+      assert.equal(
+        await row.getByRole('button', { name: '完成 高数补做' }).isDisabled(),
+        true,
+        '逾期任务不能手动修改完成状态',
+      );
+      assert.equal(
+        await page.locator('.nav').filter({ hasText: '日历' }).locator('i').count(),
+        0,
+        '日历角标不统计逾期任务',
+      );
       await row.getByRole('button', { name: '设为当前专注任务' }).click();
       await page.getByText('不能关联已逾期任务。').waitFor();
 

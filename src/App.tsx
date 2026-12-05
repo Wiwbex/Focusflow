@@ -71,7 +71,7 @@ function Shell() {
     );
   }
 
-  const activeTasks = data.tasks.filter((task) => !task.done).length;
+  const activeTasks = data.tasks.filter((task) => !task.done && task.due === todayKey()).length;
   const todayPomodoros = data.sessions.filter((session) => session.date === todayKey()).length;
 
   return (

@@ -167,7 +167,12 @@ export function CalendarPage({ goHome }: { goHome: () => void }) {
       <button
         className={`check ${task.done ? 'checked' : ''}`}
         aria-label={task.done ? `标记 ${task.title} 未完成` : `完成 ${task.title}`}
-        onClick={() => toggleTaskDone(task.id)}
+        title={task.due === today ? undefined : '只有当天任务才能修改完成状态'}
+        disabled={task.due !== today}
+        onClick={() => {
+          if (task.due !== today) return;
+          toggleTaskDone(task.id);
+        }}
       >
         {task.done ? '✓' : ''}
       </button>
